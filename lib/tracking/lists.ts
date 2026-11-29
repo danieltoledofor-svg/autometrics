@@ -233,14 +233,16 @@ export async function relinkVisits(db: SupabaseClient, limit = 500) {
     const chunk = byGclid.slice(i, i + 200);
     const { data: known, error: e } = await db.from('google_ads_clicks').select('gclid, product_id').in('gclid', chunk.map(r => r.gclid));
     if (e || !known?.length) continue;
-    const productOf = new Map(known.map(k => [k.gclid, k.product_id]));
+    // O mesmo clique pode estar em dois logins: guarda todas as campanhas dele.
+    const productsOf = new Map<string, string[]>();
+    for (const k of known) productsOf.set(k.gclid, [...(productsOf.get(k.gclid) || []), k.product_id]);
     const owners = new Map<string, string>();
     const { data: products } = await db.from('products').select('id, user_id, google_ads_campaign_id').in('id', [...new Set(known.map(k => k.product_id))]);
     for (const p of products || []) owners.set(p.id, `${p.user_id}|${p.google_ads_campaign_id || ''}`);
     for (const r of chunk) {
-      const productId = productOf.get(r.gclid);
-      const [owner, campaignId] = (productId && owners.get(productId) || '|').split('|');
-      if (!productId || owner !== r.user_id) continue;             // só campanha do mesmo dono
+      const productId = (productsOf.get(r.gclid) || []).find(id => owners.get(id)?.split('|')[0] === r.user_id);
+      if (!productId) continue;                                    // só campanha do mesmo dono
+      const campaignId = owners.get(productId)!.split('|')[1];
       await db.from('tracking_clicks').update({ product_id: productId, campaign_id: r.campaign_id || campaignId || null }).eq('id', r.id);
       linked++;
     }

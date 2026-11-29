@@ -1,5 +1,6 @@
 import { supabaseAdmin, decryptSecret } from '@/lib/googleAds/server';
 import { search } from '@/lib/googleAds/client';
+import { findClickOwner, saveGoogleClicks } from '@/lib/googleAds/clickStore';
 import { addUsage, usageToday, DAILY_QUOTA } from '@/lib/googleAds/sync';
 import { addDays } from '@/lib/analysis/compute';
 import { processPostback, serverDay } from './postback';
@@ -72,11 +73,8 @@ export async function retryUnmatched(deadline: number) {
     try {
       // 1. Entre os cliques que a coleta já guardou.
       if (refs.length) {
-        const { data: known } = await db.from('google_ads_clicks').select('product_id').in('gclid', refs).limit(1);
-        if (known?.[0]) {
-          const { data: p } = await db.from('products').select('id, google_ads_campaign_id').eq('id', known[0].product_id).eq('user_id', row.user_id).maybeSingle();
-          if (p?.google_ads_campaign_id) { productId = p.id; campaignId = String(p.google_ads_campaign_id); }
-        }
+        const { product: p } = await findClickOwner(db, row.user_id, refs);
+        if (p?.google_ads_campaign_id) { productId = p.id; campaignId = String(p.google_ads_campaign_id); }
       }
       // 1b. O postback de novo, como chegou: a visita pode ter ganhado campanha depois (sessão da
       //     FlowTracking, player da VTurb, clique informado pelo Google). Achou: ele já grava a venda.
@@ -124,8 +122,8 @@ export async function retryUnmatched(deadline: number) {
           if (p) {
             productId = p.id; campaignId = String(hit.campaign.id);
             // Guarda o clique: a próxima venda desse gclid já acha a campanha na hora.
-            await db.from('google_ads_clicks').upsert({ gclid: gclids[0], product_id: p.id, date: day, keyword_text: hit.clickView?.keywordInfo?.text || null,
-              match_type: hit.clickView?.keywordInfo?.matchType || null, ad_group_id: hit.adGroup?.id ? String(hit.adGroup.id) : null, device: hit.segments?.device || null }, { onConflict: 'gclid' }).then(() => null, () => null);
+            await saveGoogleClicks(db, [{ gclid: gclids[0], product_id: p.id, date: day, keyword_text: hit.clickView?.keywordInfo?.text || null,
+              match_type: hit.clickView?.keywordInfo?.matchType || null, ad_group_id: hit.adGroup?.id ? String(hit.adGroup.id) : null, device: hit.segments?.device || null }]).then(() => null, () => null);
           }
           break search;                                          // o gclid é desta conta, com ou sem campanha cadastrada aqui
         }

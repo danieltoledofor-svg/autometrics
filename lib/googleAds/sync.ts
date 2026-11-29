@@ -858,7 +858,10 @@ function isIdle(acc: any) {
 }
 
 export function isDue(acc: any) {
-  const interval = isIdle(acc) ? IDLE_INTERVAL_MIN : SYNC_INTERVAL_MIN;
+  // Intervalo próprio da conta (migration_cliques_dois_logins.sql): a conta que
+  // já é lida por outro login pode vir mais espaçada e poupar a cota do dia.
+  const normal = isIdle(acc) ? IDLE_INTERVAL_MIN : SYNC_INTERVAL_MIN;
+  const interval = Math.max(normal, Number(acc.sync_interval_min) || 0);
   return minutesSince(acc.last_sync_at) >= interval;
 }
 

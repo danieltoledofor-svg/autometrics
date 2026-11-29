@@ -1,5 +1,6 @@
 import { search, AdsContext } from './client';
 import { supabaseAdmin } from './server';
+import { saveGoogleClicks, type GoogleClickRow } from './clickStore';
 import { addDays, todayIn } from '@/lib/analysis/compute';
 import type { AccountRow } from './sync';
 
@@ -57,10 +58,10 @@ export async function syncClicks(account: AccountRow, refreshToken: string, usag
       match_type: r.clickView?.keywordInfo?.matchType || null,
       ad_group_id: r.adGroup?.id ? String(r.adGroup.id) : null,
       device: r.segments?.device || null,
-    })).filter(r => r.product_id);
+    })).filter((r): r is GoogleClickRow => !!r.product_id);
     for (let i = 0; i < out.length; i += 500) {
-      const { error: e } = await db.from('google_ads_clicks').upsert(out.slice(i, i + 500), { onConflict: 'gclid' });
-      if (e) { errors.push(`cliques (gclid): ${e.message}`); return saved; }
+      const e = await saveGoogleClicks(db, out.slice(i, i + 500));
+      if (e) { errors.push(`cliques (gclid): ${e}`); return saved; }
     }
     saved += out.length;
   }

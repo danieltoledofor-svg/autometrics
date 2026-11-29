@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { notifySaleNow, notifyUnmatchedSale } from '@/lib/alerts/saleNow';
+import { findClickOwner } from '@/lib/googleAds/clickStore';
 import { clockOf, dayInClock } from './platformClock';
 import { isShortClickId } from './shortId';
 
@@ -283,11 +284,10 @@ export async function processPostback(rawParams: URLSearchParams, userId: string
         // Clique que o próprio Google informou (click_view, guardado na coleta): liga o gclid à campanha
         // mesmo quando a página não tem o script de rastreamento.
         if (!product && candidateIds.length) {
-            const { data: known } = await supabase.from('google_ads_clicks').select('gclid, product_id').in('gclid', candidateIds).limit(1);
-            if (known?.[0]) {
-                const { data } = await supabase.from('products').select('id, currency').eq('id', known[0].product_id).eq('user_id', userId).maybeSingle();
-                product = data;
-                trace.push(`gclid no Google (click_view): ${data ? 'campanha encontrada' : 'de outra conta'}`);
+            const owner = await findClickOwner(supabase, userId, candidateIds);
+            if (owner.known) {
+                product = owner.product;
+                trace.push(`gclid no Google (click_view): ${product ? 'campanha encontrada' : 'de outra conta'}`);
             } else trace.push('gclid no Google (click_view): não');
         }
 
