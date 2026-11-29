@@ -292,9 +292,18 @@ export function GoogleAdsApiPanel({ isDark }: { isDark: boolean }) {
               {c.status !== 'ok' && <span className="text-xs text-neg font-medium">autorização expirada — reconecte</span>}
             </div>
             <div className="flex gap-2">
-              <button onClick={() => refreshAccounts(c.id)} disabled={!!busy} className={btnGhost}>
-                {busy === `refresh-${c.id}` ? 'Buscando…' : 'Atualizar contas'}
-              </button>
+              {c.status === 'ok' ? (
+                <button onClick={() => refreshAccounts(c.id)} disabled={!!busy} className={btnGhost}>
+                  {busy === `refresh-${c.id}` ? 'Buscando…' : 'Atualizar contas'}
+                </button>
+              ) : (
+                // Sem autorização válida, reler as contas só dá erro: abre a tela do Google.
+                // Ao escolher o mesmo e-mail, a conexão que já existe é atualizada.
+                <button onClick={connect} disabled={!configured || !!setupError || !!busy} aria-label={`Reconectar ${c.google_email}`}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-brand hover:bg-brand-hover text-white disabled:opacity-50">
+                  {busy === 'connect' ? 'Abrindo o Google…' : 'Reconectar'}
+                </button>
+              )}
               <button onClick={() => disconnect(c)} disabled={!!busy} className={`${btnGhost} hover:!text-neg`} title="Desconectar" aria-label={`Desconectar ${c.google_email}`}>
                 <Trash2 size={14} aria-hidden="true" />
               </button>
