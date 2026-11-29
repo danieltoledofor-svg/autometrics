@@ -16,6 +16,8 @@ import { vturb, vturbToken, listPlayers, playerIdFrom, decodeTerm, type VturbPla
  */
 
 const INTERVAL_MIN = Number(process.env.VTURB_INTERVAL_MIN) || 60;
+/** Campanhas lidas ao mesmo tempo. Com 3, as consultas passariam do limite por minuto da VTurb. */
+const PARALLEL = 2;
 /** Campanha parada quase não muda: lida a cada 6 horas e depois das que estão rodando. */
 const STOPPED_INTERVAL_MIN = 360;
 const STOPPED = new Set(['PAUSADA', 'REMOVIDA', 'ENCERRADA', 'SUSPENSA', 'CONTA_SUSPENSA', 'CONTA_ENCERRADA']);
@@ -184,10 +186,16 @@ export async function runDueVturb(deadline: number) {
   if (error) return report; // antes de migration_vturb.sql
   const stopped = (p: any) => STOPPED.has(String(p.google_status || ''));
   const queue = [...(data || []).filter(p => !stopped(p)), ...(data || []).filter(stopped)];
-  for (const p of queue) {
-    if (Date.now() > deadline) break;
-    if (minutesSince(p.vturb_synced_at) < (stopped(p) ? STOPPED_INTERVAL_MIN : INTERVAL_MIN)) continue;
-    report.push({ product: p.name, ...(await syncProductVturb(p.id)) });
-  }
+  const due = queue.filter(p => minutesSince(p.vturb_synced_at) >= (stopped(p) ? STOPPED_INTERVAL_MIN : INTERVAL_MIN));
+  // Cada leitor pega a próxima da fila; a mesma campanha nunca sai duas vezes.
+  let next = 0;
+  const reader = async () => {
+    while (next < due.length && Date.now() <= deadline) {
+      const p = due[next++];
+      const result = await syncProductVturb(p.id).catch((e: any) => ({ error: String(e?.message || e) }));
+      report.push({ product: p.name, ...result });
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, reader));
   return report;
 }

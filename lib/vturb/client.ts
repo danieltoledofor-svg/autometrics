@@ -5,7 +5,7 @@ import { supabaseAdmin } from '@/lib/googleAds/server';
  *
  * Só no servidor: o token de cada usuário fica em user_settings e nunca vai
  * para o navegador. Limite do plano básico: 60 a 120 consultas por minuto —
- * a coleta usa de 3 a 7 por player por hora.
+ * a coleta usa de 3 a 9 por player por leitura, com 2 players ao mesmo tempo.
  */
 
 const BASE = 'https://analytics.vturb.net';
@@ -21,13 +21,19 @@ export async function vturbToken(userId: string): Promise<string | null> {
   return data?.vturb_api_token?.trim() || null;
 }
 
-export async function vturb(token: string, endpoint: string, body?: Record<string, any>): Promise<any> {
+export async function vturb(token: string, endpoint: string, body?: Record<string, any>, retried = false): Promise<any> {
   const res = await fetch(`${BASE}/${endpoint}`, {
     method: body ? 'POST' : 'GET',
     headers: { 'X-Api-Token': token, 'X-Api-Version': 'v1', ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(20000),
   });
+  // Passou do limite por minuto: espera o que a VTurb pedir (até 15 s) e tenta mais uma vez.
+  if (res.status === 429 && !retried) {
+    const wait = Math.min(Math.max(Number(res.headers.get('retry-after')) || 10, 1), 15);
+    await new Promise(r => setTimeout(r, wait * 1000));
+    return vturb(token, endpoint, body, true);
+  }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const msg = data?.error || data?.message || `VTurb respondeu ${res.status}`;
