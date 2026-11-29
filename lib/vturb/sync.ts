@@ -8,14 +8,17 @@ import { vturb, vturbToken, listPlayers, playerIdFrom, decodeTerm, type VturbPla
  * Por rodada:
  * - números por dia dos últimos 8 dias (1 consulta);
  * - os mesmos números por utm_term (1 consulta);
- * - uma linha por gclid de hoje e de ontem, mais até 3 dias antigos que ainda
- *   não têm (1 consulta por dia) — é o que liga visita e venda à palavra-chave;
+ * - uma linha por gclid de hoje e de ontem, mais até 3 dias antigos que faltam
+ *   ou foram lidos antes de o dia acabar (1 consulta por dia) — é o que liga visita e venda à palavra-chave;
  * - curva de retenção dos 7 dias fechados, 1 vez por dia (1 consulta).
  *
  * As datas seguem o fuso da conta do Google, para bater com os cliques.
  */
 
 const INTERVAL_MIN = Number(process.env.VTURB_INTERVAL_MIN) || 60;
+/** Campanha parada quase não muda: lida a cada 6 horas e depois das que estão rodando. */
+const STOPPED_INTERVAL_MIN = 360;
+const STOPPED = new Set(['PAUSADA', 'REMOVIDA', 'ENCERRADA', 'SUSPENSA', 'CONTA_SUSPENSA', 'CONTA_ENCERRADA']);
 const DAYS_BACK = 8;
 const RETENTION_MAX_AGE_MS = 20 * 60 * 60 * 1000;
 const GCLID_BACKFILL_PER_RUN = 3;
@@ -114,13 +117,16 @@ export async function syncProductVturb(productId: string, opts: { force?: boolea
     }
     await upsertChunks('vturb_daily_by_term', [...terms.values()], 'product_id,player_id,date,term');
 
-    // 3. Por gclid: hoje, ontem e dias antigos que ainda faltam.
-    const { data: haveGclid } = await db.from('vturb_gclid').select('date').eq('product_id', productId).eq('player_id', playerId).gte('date', start);
-    const have = new Set((haveGclid || []).map(r => String(r.date)));
+    // 3. Por gclid: hoje, ontem e dias antigos que faltam ou ficaram pela metade.
+    // Um dia só está completo se a última leitura dele foi depois de ele acabar.
     const gclidDays = [today, addDays(today, -1)];
-    for (const r of [...dailyRows].reverse()) {
+    for (const r of [...dailyRows].sort((a, b) => String(b.date).localeCompare(String(a.date)))) {
       if (gclidDays.length >= 2 + GCLID_BACKFILL_PER_RUN) break;
-      if (r.viewed > 0 && !have.has(r.date) && !gclidDays.includes(r.date)) gclidDays.push(r.date);
+      if (!r.viewed || gclidDays.includes(r.date)) continue;
+      const { data: last } = await db.from('vturb_gclid').select('updated_at').eq('product_id', productId).eq('player_id', playerId)
+        .eq('date', r.date).order('updated_at', { ascending: false }).limit(1);
+      const readOn = last?.[0] ? new Date(last[0].updated_at).toLocaleDateString('sv-SE', { timeZone: tz }) : '';
+      if (readOn <= String(r.date)) gclidDays.push(r.date);
     }
     for (const day of gclidDays) {
       const rows = await call('traffic_origin/stats', { ...base, start_date: `${day} 00:00:00`, end_date: `${day} 23:59:59`, query_key: 'gclid' });
@@ -161,16 +167,26 @@ export async function syncProductVturb(productId: string, opts: { force?: boolea
   }
 }
 
-/** Agendador: campanhas com player cuja leitura venceu, da mais atrasada para a mais nova. */
+const minutesSince = (at?: string | null) => (at ? (Date.now() - new Date(at).getTime()) / 60000 : Infinity);
+
+/** Aba aberta: lê a VTurb se a última leitura já passou de `maxAgeMin`. Sem player ou com leitura recente, devolve null. */
+export async function refreshProductVturb(productId: string, maxAgeMin: number) {
+  const { data: p } = await supabaseAdmin().from('products').select('vturb_player_id, vturb_synced_at').eq('id', productId).maybeSingle();
+  if (!p?.vturb_player_id || minutesSince(p.vturb_synced_at) < maxAgeMin) return null;
+  return syncProductVturb(productId);
+}
+
+/** Agendador: campanhas com player cuja leitura venceu. Primeiro as que estão rodando; em cada grupo, a mais atrasada. */
 export async function runDueVturb(deadline: number) {
   const report: any[] = [];
-  const { data, error } = await supabaseAdmin().from('products').select('id, name, vturb_synced_at')
+  const { data, error } = await supabaseAdmin().from('products').select('id, name, vturb_synced_at, google_status')
     .not('vturb_player_id', 'is', null).order('vturb_synced_at', { ascending: true, nullsFirst: true });
   if (error) return report; // antes de migration_vturb.sql
-  for (const p of data || []) {
+  const stopped = (p: any) => STOPPED.has(String(p.google_status || ''));
+  const queue = [...(data || []).filter(p => !stopped(p)), ...(data || []).filter(stopped)];
+  for (const p of queue) {
     if (Date.now() > deadline) break;
-    const age = p.vturb_synced_at ? (Date.now() - new Date(p.vturb_synced_at).getTime()) / 60000 : Infinity;
-    if (age < INTERVAL_MIN) continue;
+    if (minutesSince(p.vturb_synced_at) < (stopped(p) ? STOPPED_INTERVAL_MIN : INTERVAL_MIN)) continue;
     report.push({ product: p.name, ...(await syncProductVturb(p.id)) });
   }
   return report;

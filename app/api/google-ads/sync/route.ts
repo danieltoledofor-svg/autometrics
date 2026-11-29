@@ -85,12 +85,17 @@ async function runCron() {
   // Vendas que chegaram por postback e não acharam a campanha: procura pelo gclid e repete. Até 10s e 40 consultas.
   report.unmatched = await retryUnmatched(Date.now() + 10000).catch((e: any) => ({ error: e.message }));
 
+  // VTurb: não usa a cota do Google e só espera resposta de outro servidor, então roda
+  // junto com a coleta. No fim da fila, só sobrava tempo para ela de madrugada.
+  const vturbRun = runDueVturb(started + TIME_BUDGET_MS).catch((e: any) => ({ error: e.message }));
+
   // Cota do dia: acima de 80% só custo e status; acima de 95% para tudo até
   // a virada (meia-noite do Pacífico). O botão "Sincronizar" continua valendo.
   let used = await usageToday();
   report.quota = { used, limit: DAILY_QUOTA };
   if (used >= DAILY_QUOTA * 0.95) {
     report.quota.paused = true;
+    report.vturb = await vturbRun;
     report.elapsed_ms = Date.now() - started;
     return report;
   }
@@ -162,9 +167,8 @@ async function runCron() {
 
   // Análise das campanhas (Etapa 5): no tempo que ainda sobrou. Não usa a
   // cota do Google — lê o que a coleta gravou.
-  // VTurb antes da análise, para a leitura já usar os números novos.
-  report.vturb = await runDueVturb(started + TIME_BUDGET_MS);
   report.analyses = await runDueAnalyses(started + TIME_BUDGET_MS);
+  report.vturb = await vturbRun;
 
   report.quota.used = used;
   report.elapsed_ms = Date.now() - started;

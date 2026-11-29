@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, getRequestUser } from '@/lib/googleAds/server';
 import { computeFunnel } from '@/lib/vturb/funnel';
 import { computeScreen } from '@/lib/vturb/screen';
-import { syncProductVturb } from '@/lib/vturb/sync';
+import { refreshProductVturb, syncProductVturb } from '@/lib/vturb/sync';
 import { playerIdFrom } from '@/lib/vturb/client';
 import { buildTopo, type Funnel } from '@/lib/vturb/topo';
 import { runAnalysis, analysisTablesReady } from '@/lib/analysis/run';
@@ -53,6 +53,9 @@ async function vturbView(productId: string, range: { start?: string | null; end?
   };
 }
 
+/** Com a aba aberta, os números têm no máximo este atraso. */
+const OPEN_TAB_MAX_AGE_MIN = 5;
+
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
@@ -62,6 +65,7 @@ export const dynamic = 'force-dynamic';
  *
  * GET  ?product_id=…&start=…&end=…          do clique à venda no período da tela, cruzamentos, retenção
  * POST { product_id, action: 'sync' }       lê a VTurb agora
+ * POST { product_id, action: 'refresh' }    aba aberta: lê só se a última leitura passou de 5 minutos
  * POST { product_id, action: 'link', player } vincula o player (ID ou URL) e lê — fica como manual
  * POST { product_id, action: 'find' }       o Autometrics procura o player nas páginas da campanha — fica como auto
  * POST { product_id, action: 'ask', question, history, start, end }  pergunta à IA sobre os dados da aba
@@ -110,6 +114,10 @@ export async function POST(request: Request) {
     } catch (e: any) {
       return NextResponse.json({ error: e.message || 'A IA não respondeu. Tente de novo.' }, { status: 500 });
     }
+  }
+  if (body.action === 'refresh') {
+    const sync = await refreshProductVturb(body.product_id, OPEN_TAB_MAX_AGE_MIN);
+    return NextResponse.json(sync ? { ...(await vturbView(body.product_id, body)), sync } : { fresh: true });
   }
   if (body.action === 'analyze') {
     if (await analysisTablesReady()) await runAnalysis(body.product_id, { force: true });

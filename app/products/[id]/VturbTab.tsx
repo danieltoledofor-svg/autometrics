@@ -67,7 +67,23 @@ export function VturbTab({ productId, startDate, endDate, ui }: { productId: str
     else { setData(body); setError(body.error || null); }
     setLoading(false);
   }, [productId, startDate, endDate]);
-  useEffect(() => { load(); }, [load]);
+  // Mostra o que está guardado e, com a aba visível, pede a leitura nova ao abrir e a cada minuto.
+  // O servidor só consulta a VTurb quando a última leitura passou de 5 minutos.
+  useEffect(() => {
+    let alive = true, busy = false;
+    const refresh = async () => {
+      if (!alive || busy || document.hidden) return;
+      busy = true;
+      try {
+        const { ok, body } = await api('/api/vturb', { method: 'POST', body: JSON.stringify({ product_id: productId, start: startDate, end: endDate, action: 'refresh' }) });
+        if (alive && ok && body?.player !== undefined) setData(body);
+      } catch { /* sem resposta: os números guardados continuam na tela */ } finally { busy = false; }
+    };
+    load().then(refresh);
+    const timer = setInterval(refresh, 60 * 1000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, [load, productId, startDate, endDate]);
 
   const post = async (payload: Record<string, any>) => {
     setRunning(true);
@@ -195,7 +211,7 @@ export function VturbTab({ productId, startDate, endDate, ui }: { productId: str
           <div className={`text-sm font-semibold ${textHead} truncate`}>{player.name || player.id}</div>
           <div className={`text-xs ${textMuted} mt-0.5`}>
             {player.duration ? `Vídeo de ${mmss(player.duration)} · ` : ''}{player.pitch_time ? `pitch em ${mmss(player.pitch_time)} (lido da VTurb) · ` : ''}
-            dados guardados a cada hora · atualizado {timeAgo(data?.synced_at)} ·{' '}
+            com a aba aberta, lê a cada 5 min · atualizado {timeAgo(data?.synced_at)} ·{' '}
             <button onClick={() => post({ action: 'sync' })} disabled={running} className="underline hover:text-brand-text disabled:opacity-50">
               {running ? <><Loader2 size={11} className="inline animate-spin" /> lendo</> : <><RefreshCw size={11} className="inline" /> ler agora</>}
             </button>{' '}
