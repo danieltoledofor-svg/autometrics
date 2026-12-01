@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'crypto';
 import { supabaseAdmin, getRequestUser } from '@/lib/googleAds/server';
 import { syncAccountRecord, isDue, usageToday, addUsage, DAILY_QUOTA } from '@/lib/googleAds/sync';
 import { refreshConnectionAccounts, hasNewAccounts } from '@/lib/googleAds/accounts';
-import { isReconcileDue, isStopped, reconcileAccountRecord, reconcileReady } from '@/lib/googleAds/reconcile';
+import { byOldestReconcile, hasReconcileSlot, isReconcileDue, isStopped, reconcileAccountRecord, reconcileReady } from '@/lib/googleAds/reconcile';
 import { runDueAnalyses } from '@/lib/analysis/run';
 import { runDueVturb } from '@/lib/vturb/sync';
 import { runAlerts } from '@/lib/alerts/run';
@@ -18,7 +18,11 @@ export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
 
 const TIME_BUDGET_MS = (Number(process.env.GOOGLE_ADS_SYNC_BUDGET_SEC) || 50) * 1000;
-// Conferência das contas paradas: até 5 por rodada mesmo sem tempo sobrando, em no máximo 20s a mais.
+// Conferência mesmo sem tempo sobrando. Contas ativas: 1 garantida por rodada
+// (288 por dia) e até 3 nos 12s seguintes. Paradas: 1 garantida e até 5, até 20s
+// depois do tempo normal (dividido com as ativas). Só a garantida pode começar depois disso.
+const ACTIVE_PER_RUN = 3;
+const ACTIVE_RESERVE_MS = 12 * 1000;
 const STOPPED_PER_RUN = 5;
 const STOPPED_RESERVE_MS = 20 * 1000;
 const DISCOVERY_INTERVAL_MIN = 6 * 60;
@@ -126,15 +130,18 @@ async function runCron() {
     report.synced.push(result);
     used += 'api_calls' in result ? result.api_calls : 2;
   }
-  // Conferência diária com o Google (Etapa 0): no tempo que sobrou, as contas
-  // que não foram conferidas nas últimas 24h. Duas consultas cada.
+  // Conferência diária com o Google (Etapa 0): as contas que não foram
+  // conferidas nas últimas 24h, da mais atrasada para a mais recente. Duas
+  // consultas cada. Só com a sobra da coleta, ficavam dias sem vez.
   report.reconciled = [];
   const canReconcile = await reconcileReady();
-  for (const acc of canReconcile ? accounts || [] : []) {
-    if (!okConnections.has(acc.connection_id)) continue;
-    if (isStopped(acc)) continue;
-    if (!isReconcileDue(acc)) continue;
-    if (Date.now() - started > TIME_BUDGET_MS) break;
+  const activeDue = (canReconcile ? accounts || [] : [])
+    .filter(acc => okConnections.has(acc.connection_id) && !isStopped(acc) && isReconcileDue(acc))
+    .sort(byOldestReconcile);
+  let activeRead = 0;
+  for (const acc of activeDue) {
+    if (!hasReconcileSlot(Date.now() - started, TIME_BUDGET_MS, activeRead, ACTIVE_PER_RUN, ACTIVE_RESERVE_MS)) break;
+    activeRead++;
     if (used >= DAILY_QUOTA * 0.8) break;
     const result = await reconcileAccountRecord(acc);
     report.reconciled.push({ account: acc.name, ...result });
@@ -156,8 +163,7 @@ async function runCron() {
   let stoppedRead = 0;
   for (const acc of stopped || []) {
     if (!okConnections.has(acc.connection_id) || !isReconcileDue(acc)) continue;
-    const overBudget = Date.now() - started > TIME_BUDGET_MS;
-    if (overBudget && (stoppedRead >= STOPPED_PER_RUN || Date.now() - started > TIME_BUDGET_MS + STOPPED_RESERVE_MS)) break;
+    if (!hasReconcileSlot(Date.now() - started, TIME_BUDGET_MS, stoppedRead, STOPPED_PER_RUN, STOPPED_RESERVE_MS)) break;
     stoppedRead++;
     if (used >= DAILY_QUOTA * 0.8) break;
     const result = await reconcileAccountRecord(acc);

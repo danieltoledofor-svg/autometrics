@@ -266,6 +266,23 @@ export function isReconcileDue(acc: any): boolean {
   return !acc.last_reconciled_at || Date.now() - new Date(acc.last_reconciled_at).getTime() >= RECONCILE_INTERVAL_MS;
 }
 
+/** Quem está há mais tempo sem conferência vai primeiro; nunca conferida, antes de todas. */
+export function byOldestReconcile(a: any, b: any): number {
+  const at = (x: any) => (x.last_reconciled_at ? new Date(x.last_reconciled_at).getTime() : 0);
+  return at(a) - at(b);
+}
+
+/**
+ * Ainda cabe uma conferência nesta rodada? No tempo normal, sempre. Depois
+ * dele, uma conta tem vez garantida — mesmo que a coleta tenha passado da
+ * hora —, e as outras, até o máximo, só enquanto durar a reserva.
+ */
+export function hasReconcileSlot(elapsedMs: number, budgetMs: number, done: number, max: number, reserveMs: number): boolean {
+  if (elapsedMs <= budgetMs) return true;
+  if (done === 0) return true;
+  return done < max && elapsedMs <= budgetMs + reserveMs;
+}
+
 /** Confere uma conta e grava o resultado nela. Erro de uma conta não derruba as outras. */
 export async function reconcileAccountRecord(acc: any): Promise<ReconcileSummary | { account: string; error: string }> {
   const db = supabaseAdmin();
