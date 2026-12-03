@@ -87,9 +87,17 @@ export default function TrackingPage() {
       if (validDay(s.from) && validDay(s.to)) { setFrom(s.from); setTo(s.to); }
     } catch { /* primeira vez */ }
     // Link vindo da Integração: /rastreamento?aba=instalacao
-    const aba = new URLSearchParams(window.location.search).get('aba');
+    const params = new URLSearchParams(window.location.search);
+    const aba = params.get('aba');
     if (aba === 'instalacao') setTab('install');
     else if (aba === 'visitas') setTab('visits');
+    else if (aba === 'vendas') {
+      // Link do aviso de venda sem campanha da Dashboard: abre no dia da venda,
+      // porque a lista de vendas sem campanha só mostra as do período.
+      setTab('sales');
+      const dia = params.get('dia');
+      if (dia && validDay(dia)) { setPeriod('custom'); setFrom(dia); setTo(dia); }
+    }
     setReady(true);
     supabase.auth.getSession().then(({ data: { session } }) => { setEmail(session?.user?.email || ''); setUserId(session?.user?.id || ''); });
   }, []);

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { processPostback } from './postback';
-import { clockStamp, inDays, userClocks } from './eventDays';
+import { clockStamp, dayOf, inDays, userClocks } from './eventDays';
 
 type Days = { from: string; to: string };
 
@@ -21,15 +21,22 @@ type Days = { from: string; to: string };
 const PENDING_DAYS = 30;
 const productOf = (query: string) => { try { return new URLSearchParams(query || '').get('product') || ''; } catch { return ''; } };
 
-/** Vendas sem campanha ainda não ligadas. Com `days`, só as do período (relógio da plataforma). */
-export async function unmatchedSales(db: SupabaseClient, userId: string, days?: Days) {
+/**
+ * Vendas sem campanha ainda não ligadas. Com `days`, só as do período (relógio da plataforma).
+ * Sem período, as dos últimos 30 dias, ou desde `since` (AAAA-MM-DD) — a Dashboard pede
+ * desde o primeiro dia que ela mostra, para somar essas vendas no total de cada dia.
+ * `day` é o dia da venda no relógio da plataforma, o mesmo em que ela entraria no painel.
+ */
+export async function unmatchedSales(db: SupabaseClient, userId: string, days?: Days, since?: string) {
+  const start = days ? days.from : since && /^\d{4}-\d{2}-\d{2}$/.test(since) ? since : '';
+  const from = start ? new Date(Date.parse(`${start}T00:00:00Z`) - 86400000) : new Date(Date.now() - PENDING_DAYS * 86400000);
   const { data, error } = await db.from('postback_unmatched').select('id, amount, currency, transaction_id, source, query, created_at')
     .eq('user_id', userId).eq('event_type', 'sale').is('resolved_at', null)
-    .gte('created_at', new Date(Date.now() - PENDING_DAYS * 86400000).toISOString()).order('created_at', { ascending: false }).limit(200);
+    .gte('created_at', from.toISOString()).order('created_at', { ascending: false }).limit(500);
   if (error || !data) return [];                                   // antes de migration_postback_sem_campanha.sql
   const clocks = await userClocks(db, userId);
-  return data.filter(r => !days || inDays(r, clocks, days.from, days.to)).map(r => ({
-    id: r.id, at: r.created_at, at_text: clockStamp(r, clocks), amount: Number(r.amount) || 0, currency: String(r.currency || 'USD').toUpperCase(),
+  return data.filter(r => days ? inDays(r, clocks, days.from, days.to) : !start || inDays(r, clocks, start, '9999-12-31')).map(r => ({
+    id: r.id, at: r.created_at, at_text: clockStamp(r, clocks), day: dayOf(r, clocks), amount: Number(r.amount) || 0, currency: String(r.currency || 'USD').toUpperCase(),
     order: r.transaction_id || '', source: r.source || '', product: productOf(r.query),
   }));
 }

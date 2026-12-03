@@ -410,13 +410,54 @@ export default function DashboardPage() {
   // Campanha por id: a conta do painel passa por milhares de linhas de números.
   const productById = useMemo(() => new Map(products.map(p => [p.id, p])), [products]);
 
+  // Vendas sem campanha (postback_unmatched), lidas mais abaixo.
+  const [looseSales, setLooseSales] = useState<{ id: string; day: string; at_text: string; amount: number; currency: string; order: string; source: string; product: string }[]>([]);
+
   const processedData = useMemo(() => {
     if (loading || !metrics.length) return { chart: [], table: [], totals: null, blocks: [] as any[] };
 
     const dailyMap = new Map();
 
-    metrics.forEach(row => {
+    // Venda sem campanha: soma na receita do dia, dentro de "Vendas sem campanha".
+    // Com uma MCC escolhida ela fica de fora, porque não se sabe de qual MCC veio.
+    // Vai para o bloco principal, que é o que aparece com os grupos desligados.
+    const looseRows = (selectedMcc === 'all' && !groups.hidden.includes(MAIN_BLOCK) ? looseSales : [])
+      .filter(s => s.day >= startDate && s.day <= endDate)
+      .map(s => ({ loose: s, date: s.day, cost: 0, conversion_value: s.amount, refunds: 0 }));
+
+    [...metrics, ...looseRows].forEach((row: any) => {
       if (row.date < startDate || row.date > endDate) return;
+      if (row.loose) {
+        const s = row.loose;
+        let revenue = s.amount;
+        const rate = s.currency === 'USD' ? manualDollar : s.currency === 'EUR' ? manualEuro : 1;
+        revenue *= rate;                                                    // em reais
+        if (viewCurrency === 'USD') revenue /= manualDollar;
+        else if (viewCurrency === 'EUR') revenue /= manualEuro;
+        if (!dailyMap.has(row.date)) {
+          dailyMap.set(row.date, { date: row.date, cost: 0, revenue: 0, profit: 0, refunds: 0, tax: 0, accounts: {}, blocks: {} });
+        }
+        const day = dailyMap.get(row.date);
+        day.revenue += revenue; day.profit += revenue; day.loose = (day.loose || 0) + 1;
+        if (!day.blocks[MAIN_BLOCK]) day.blocks[MAIN_BLOCK] = { id: MAIN_BLOCK, cost: 0, revenue: 0, profit: 0, refunds: 0, tax: 0, accounts: {} };
+        const block = day.blocks[MAIN_BLOCK];
+        block.revenue += revenue; block.profit += revenue;
+        const accountName = 'Vendas sem campanha';
+        const campaignName = `Pedido ${s.order || 'sem número'} · ${s.source || 'plataforma'}`;
+        [day, block].forEach((holder: any) => {
+          if (!holder.accounts[accountName]) {
+            holder.accounts[accountName] = { name: accountName, cost: 0, revenue: 0, profit: 0, refunds: 0, tax: 0, campaigns: {}, loose: true };
+          }
+          const acc = holder.accounts[accountName];
+          acc.revenue += revenue; acc.profit += revenue;
+          if (!acc.campaigns[campaignName]) {
+            acc.campaigns[campaignName] = { name: campaignName, cost: 0, revenue: 0, profit: 0, refunds: 0, tax: 0, currency: s.currency, status: null, loose: true };
+          }
+          const cmp = acc.campaigns[campaignName];
+          cmp.revenue += revenue; cmp.profit += revenue;
+        });
+        return;
+      }
 
       const product = productById.get(row.product_id);
       const mccName = product?.mcc_name?.trim() ? product.mcc_name : 'Contas Individuais';
@@ -540,7 +581,7 @@ export default function DashboardPage() {
     }));
 
     return { chart: chartData, table: resultRows, totals, blocks };
-  }, [metrics, productById, startDate, endDate, liveDollar, manualDollar, liveEuro, manualEuro, viewCurrency, loading, selectedMcc, metricSort, groups]);
+  }, [metrics, looseSales, productById, startDate, endDate, liveDollar, manualDollar, liveEuro, manualEuro, viewCurrency, loading, selectedMcc, metricSort, groups]);
 
   // Com mais de um bloco na tela, cada dia abre separado por grupo.
   const showBlocks = processedData.blocks.length > 1;
@@ -639,6 +680,23 @@ export default function DashboardPage() {
 
   // Vendas que chegaram e ainda não foram marcadas como vistas (lib/saleAlerts.ts).
   const pendingSales = usePendingSales();
+
+  // Vendas que o postback avisou sem dizer de qual campanha vieram (postback_unmatched).
+  // Somam na receita do dia e ficam avisadas no alto até serem ligadas a uma visita
+  // no Rastreamento: sem isso a venda existe, mas some do total. (O estado fica acima de processedData.)
+  useEffect(() => {
+    if (!user || !fetchedFrom) return;
+    let alive = true;
+    const load = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch(`/api/tracking/events?type=unmatched&since=${fetchedFrom}`, { headers: { Authorization: `Bearer ${session?.access_token || ''}` } }).catch(() => null);
+      const sales = (await res?.json().catch(() => null))?.sales;
+      if (alive && res?.ok && Array.isArray(sales)) setLooseSales(sales);
+    };
+    load();
+    const timer = setInterval(load, 5 * 60 * 1000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [user, fetchedFrom]);
 
   // A coleta roda de hora em hora: o painel aberto relê os dados a cada 20
   // minutos, para o alerta aparecer sem precisar recarregar a página.
@@ -925,6 +983,52 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* ── VENDAS SEM CAMPANHA ── somam no total, mas ficam aqui até serem ligadas a uma visita */}
+        {looseSales.length > 0 && (() => {
+          const inView = looseSales.filter(s => s.day >= startDate && s.day <= endDate);
+          const counted = selectedMcc === 'all' && !groups.hidden.includes(MAIN_BLOCK);
+          const sums = new Map<string, number>();
+          inView.forEach(s => sums.set(s.currency, (sums.get(s.currency) || 0) + s.amount));
+          const sumText = [...sums].map(([cur, v]) => saleMoney(v, cur)).join(' + ');
+          return (
+            <div className="rounded-xl border border-warn/30 bg-warn/5 mb-4 overflow-hidden">
+              <div className="flex items-start gap-2 px-4 pt-3 pb-2 text-warn">
+                <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium">
+                    {looseSales.length === 1 ? '1 venda sem campanha' : `${looseSales.length} vendas sem campanha`}
+                  </div>
+                  <div className="text-xs text-ink-subtle">
+                    {inView.length === 0
+                      ? 'Nenhuma é do período escolhido.'
+                      : counted
+                        ? <>{inView.length === 1 ? 'A do período escolhido' : `As ${inView.length} do período escolhido`} ({sumText}) já {inView.length === 1 ? 'está somada' : 'estão somadas'} na receita, em &quot;Vendas sem campanha&quot;.</>
+                        : <>{inView.length === 1 ? 'A do período escolhido' : `As ${inView.length} do período escolhido`} ({sumText}) não {inView.length === 1 ? 'entra' : 'entram'} no total {selectedMcc !== 'all' ? 'desta MCC: não se sabe de qual MCC veio' : 'com o grupo principal escondido'}.</>}
+                    {' '}Ligue cada uma à visita que gerou a venda para ela ir para a campanha certa.
+                  </div>
+                </div>
+              </div>
+              {looseSales.map(s => (
+                <div key={s.id} className="flex items-center gap-3 px-4 py-2 border-t border-warn/15">
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[13px] font-medium text-ink break-words">
+                      Pedido {s.order || 'sem número'}{s.product ? ` · produto ${s.product}` : ''}
+                    </div>
+                    <div className="text-xs text-ink-subtle">
+                      <span className="font-medium text-ink tabular-nums">{saleMoney(s.amount, s.currency)}</span> · {s.source || 'plataforma'} · {s.at_text}
+                      {(s.day < startDate || s.day > endDate) && ' · fora do período escolhido'}
+                    </div>
+                  </div>
+                  <Link href={`/rastreamento?aba=vendas&dia=${s.day}`} target="_blank" rel="noopener noreferrer"
+                    className="shrink-0 px-2.5 py-1 rounded-md text-xs font-medium bg-brand text-white hover:bg-brand-hover transition-colors">
+                    Ligar a uma visita
+                  </Link>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+
         {/* ── REGRAS DE MARGEM ── */}
         {openMarginAlerts.length > 0 && (
           <div className="rounded-xl border border-neg/30 bg-neg/5 mb-4 overflow-hidden">
@@ -1201,6 +1305,13 @@ export default function DashboardPage() {
                                       {cmp.status.hint && <span className="sr-only">: {cmp.status.hint}</span>}
                                     </span>
                                   )}
+                                  {cmp.loose && (
+                                    <Link href={`/rastreamento?aba=vendas&dia=${row.date}`} target="_blank" rel="noopener noreferrer"
+                                      title="Venda que chegou sem campanha: soma no total, mas ainda precisa ser ligada à visita que a gerou."
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium bg-warn/10 text-warn shrink-0 hover:underline">
+                                      <AlertTriangle size={11} aria-hidden="true" /> sem campanha · ligar
+                                    </Link>
+                                  )}
                                   {cmp.problem && (
                                     <span title={cmp.problem.text}
                                       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium bg-warn/10 text-warn shrink-0 cursor-help">
@@ -1294,6 +1405,13 @@ export default function DashboardPage() {
                                       {cmp.name}
                                     </Link>
                                   ) : cmp.name}
+                                  {cmp.loose && (
+                                    <Link href={`/rastreamento?aba=vendas&dia=${row.date}`} target="_blank" rel="noopener noreferrer"
+                                      title="Venda que chegou sem campanha: soma no total, mas ainda precisa ser ligada à visita que a gerou."
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium bg-warn/10 text-warn shrink-0 hover:underline">
+                                      <AlertTriangle size={11} aria-hidden="true" /> sem campanha · ligar
+                                    </Link>
+                                  )}
                                   {cmp.problem && (
                                     <span title={cmp.problem.text} className="ml-1.5 inline-flex align-middle text-warn">
                                       <AlertTriangle size={12} aria-hidden="true" />

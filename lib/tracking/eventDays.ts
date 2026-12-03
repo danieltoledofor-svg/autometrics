@@ -34,3 +34,6 @@ export function inDays(e: Event, clocks: Clocks, from: string, to: string) {
 
 /** Dia e hora do evento no relógio da plataforma dele, para mostrar na tela. */
 export const clockStamp = (e: Event, clocks: Clocks) => timeInClock(clockOf(e.source || '', clocks), new Date(e.created_at));
+
+/** Dia do evento (AAAA-MM-DD) no relógio da plataforma dele: o dia em que ele conta no painel. */
+export const dayOf = (e: Event, clocks: Clocks) => dayInClock(clockOf(e.source || '', clocks), new Date(e.created_at));

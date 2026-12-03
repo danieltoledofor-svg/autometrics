@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
  *
  * GET ?id=<evento>                    uma venda ou um checkout com a visita e o caminho do lead
  * GET ?type=sale|checkout&period=…   a lista; nas vendas, também as que chegaram sem campanha
- * GET ?type=unmatched                 as vendas sem campanha ainda não ligadas (últimos 30 dias)
+ * GET ?type=unmatched[&since=AAAA-MM-DD]   as vendas sem campanha ainda não ligadas (últimos 30 dias, ou desde `since`)
  * POST { click_id, unmatched_id? | amount, currency, order }   liga a venda à visita (lib/tracking/manualSale.ts)
  */
 export async function GET(request: Request) {
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     const detail = await eventDetail(db, user.id, id);
     return detail ? NextResponse.json(detail) : NextResponse.json({ error: 'Não encontrado.' }, { status: 404 });
   }
-  if (q.get('type') === 'unmatched') return NextResponse.json({ sales: await unmatchedSales(db, user.id) });
+  if (q.get('type') === 'unmatched') return NextResponse.json({ sales: await unmatchedSales(db, user.id, undefined, q.get('since') || undefined) });
   const period = readPeriod(q);
   if ('error' in period) return NextResponse.json({ error: period.error }, { status: 400 });
   const type = q.get('type') === 'checkout' ? 'checkout' : 'sale';
