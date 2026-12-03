@@ -412,6 +412,7 @@ export default function DashboardPage() {
 
   // Vendas sem campanha (postback_unmatched), lidas mais abaixo.
   const [looseSales, setLooseSales] = useState<{ id: string; day: string; at_text: string; amount: number; currency: string; order: string; source: string; product: string }[]>([]);
+  const [looseReload, setLooseReload] = useState(0);
 
   const processedData = useMemo(() => {
     if (loading || !metrics.length) return { chart: [], table: [], totals: null, blocks: [] as any[] };
@@ -696,7 +697,36 @@ export default function DashboardPage() {
     load();
     const timer = setInterval(load, 5 * 60 * 1000);
     return () => { alive = false; clearInterval(timer); };
-  }, [user, fetchedFrom]);
+  }, [user, fetchedFrom, looseReload]);
+
+  // Venda sem campanha cuja visita não foi guardada: liga direto a uma campanha
+  // escolhida, ou sai do total (fica guardada, só deixa de contar e de avisar).
+  const [looseAction, setLooseAction] = useState<{ id: string; picking?: boolean; name?: string; busy?: boolean; error?: string } | null>(null);
+  const looseCampaigns = useMemo(() => [...new Set(products.map(p => p.name).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [products]);
+  const sendLooseAction = async (id: string, body: Record<string, unknown>) => {
+    setLooseAction(a => ({ ...(a || { id }), id, busy: true, error: undefined }));
+    const { data: { session } } = await supabase.auth.getSession();
+    const res = await fetch('/api/tracking/events', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+      body: JSON.stringify({ unmatched_id: id, ...body }),
+    }).catch(() => null);
+    const out = await res?.json().catch(() => null);
+    if (!res?.ok) { setLooseAction(a => ({ ...(a || { id }), id, busy: false, error: out?.error || 'Não deu certo. Tente de novo.' })); return; }
+    setLooseAction(null);
+    setLooseSales(list => list.filter(s => s.id !== id));
+    setLooseReload(n => n + 1);
+    if (user) fetchInitialData(user.id, fetchedFrom || undefined);
+  };
+  const linkLooseToCampaign = (id: string) => {
+    const name = (looseAction?.name || '').trim();
+    const product = products.find(p => p.name === name);
+    if (!product) { setLooseAction(a => ({ ...(a || { id }), id, error: 'Escolha uma campanha da lista.' })); return; }
+    sendLooseAction(id, { product_id: product.id });
+  };
+  const dismissLoose = (s: { id: string; order: string; amount: number; currency: string }) => {
+    if (!window.confirm(`Tirar a venda ${s.order || ''} (${saleMoney(s.amount, s.currency)}) do total?\n\nEla deixa de somar na receita e sai deste aviso. Continua guardada, mas não vai para nenhuma campanha.`)) return;
+    sendLooseAction(s.id, { dismiss: true });
+  };
 
   // A coleta roda de hora em hora: o painel aberto relê os dados a cada 20
   // minutos, para o alerta aparecer sem precisar recarregar a página.
@@ -1008,23 +1038,58 @@ export default function DashboardPage() {
                   </div>
                 </div>
               </div>
-              {looseSales.map(s => (
-                <div key={s.id} className="flex items-center gap-3 px-4 py-2 border-t border-warn/15">
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[13px] font-medium text-ink break-words">
-                      Pedido {s.order || 'sem número'}{s.product ? ` · produto ${s.product}` : ''}
+              {looseSales.map(s => {
+                const act = looseAction?.id === s.id ? looseAction : null;
+                return (
+                <div key={s.id} className="px-4 py-2 border-t border-warn/15">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <div className="flex-1 min-w-[12rem]">
+                      <div className="text-[13px] font-medium text-ink break-words">
+                        Pedido {s.order || 'sem número'}{s.product ? ` · produto ${s.product}` : ''}
+                      </div>
+                      <div className="text-xs text-ink-subtle">
+                        <span className="font-medium text-ink tabular-nums">{saleMoney(s.amount, s.currency)}</span> · {s.source || 'plataforma'} · {s.at_text}
+                        {(s.day < startDate || s.day > endDate) && ' · fora do período escolhido'}
+                      </div>
                     </div>
-                    <div className="text-xs text-ink-subtle">
-                      <span className="font-medium text-ink tabular-nums">{saleMoney(s.amount, s.currency)}</span> · {s.source || 'plataforma'} · {s.at_text}
-                      {(s.day < startDate || s.day > endDate) && ' · fora do período escolhido'}
+                    <div className="flex items-center gap-2 flex-wrap shrink-0">
+                      <Link href={`/rastreamento?aba=vendas&dia=${s.day}`} target="_blank" rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-md text-xs font-medium bg-brand text-white hover:bg-brand-hover transition-colors">
+                        Ligar a uma visita
+                      </Link>
+                      <button type="button" disabled={act?.busy} onClick={() => setLooseAction(act?.picking ? null : { id: s.id, picking: true })}
+                        aria-expanded={!!act?.picking}
+                        className="px-2.5 py-1 rounded-md text-xs font-medium bg-brand/15 text-brand-text hover:bg-brand/25 transition-colors disabled:opacity-50">
+                        Escolher a campanha
+                      </button>
+                      <button type="button" disabled={act?.busy} onClick={() => dismissLoose(s)}
+                        className="px-2.5 py-1 rounded-md text-xs font-medium bg-neg/10 text-neg hover:bg-neg/20 transition-colors disabled:opacity-50">
+                        Tirar do total
+                      </button>
                     </div>
                   </div>
-                  <Link href={`/rastreamento?aba=vendas&dia=${s.day}`} target="_blank" rel="noopener noreferrer"
-                    className="shrink-0 px-2.5 py-1 rounded-md text-xs font-medium bg-brand text-white hover:bg-brand-hover transition-colors">
-                    Ligar a uma visita
-                  </Link>
+                  {act?.picking && (
+                    <div className="mt-2 flex items-center gap-2 flex-wrap">
+                      <label htmlFor={`loose-${s.id}`} className="text-xs text-ink-subtle">Campanha da venda:</label>
+                      <input id={`loose-${s.id}`} list={`loose-list-${s.id}`} value={act.name || ''} autoFocus
+                        onChange={e => setLooseAction({ ...act, name: e.target.value, error: undefined })}
+                        onKeyDown={e => { if (e.key === 'Enter') linkLooseToCampaign(s.id); }}
+                        placeholder="Digite parte do nome"
+                        className="flex-1 min-w-[14rem] px-2 py-1 rounded-md text-xs bg-canvas border border-line text-ink" />
+                      <datalist id={`loose-list-${s.id}`}>
+                        {looseCampaigns.map(n => <option key={n} value={n} />)}
+                      </datalist>
+                      <button type="button" disabled={act.busy} onClick={() => linkLooseToCampaign(s.id)}
+                        className="px-2.5 py-1 rounded-md text-xs font-medium bg-brand text-white hover:bg-brand-hover transition-colors disabled:opacity-50">
+                        {act.busy ? 'Ligando…' : 'Ligar'}
+                      </button>
+                      <span className="w-full text-[11px] text-ink-subtle">Soma na campanha escolhida, no dia da venda. Sem a visita, não vai para o Google.</span>
+                    </div>
+                  )}
+                  {act?.error && <div className="mt-1 text-xs text-neg">{act.error}</div>}
                 </div>
-              ))}
+                );
+              })}
             </div>
           );
         })()}

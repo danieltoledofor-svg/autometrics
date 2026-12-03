@@ -90,3 +90,49 @@ export async function linkSaleToVisit(db: SupabaseClient, userId: string, input:
   const { data: upload } = await db.from('google_conversion_settings').select('enabled').eq('user_id', userId).maybeSingle();
   return { ok: true, campaign, googleOn: !!upload?.enabled };
 }
+
+/**
+ * Liga a venda sem campanha direto a uma campanha, sem visita: para quando a
+ * visita que gerou a venda não foi guardada (o caso da 359758, de 08/10, cujo
+ * clique nunca passou pelo script). Soma no painel como o postback faria; sem
+ * clique, não vai ao Google.
+ */
+export async function linkSaleToCampaign(db: SupabaseClient, userId: string, unmatchedId: string, productId: string): Promise<{ error: string } | { ok: true; campaign: string }> {
+  const { data: product } = await db.from('products').select('id, name, google_ads_campaign_name').eq('id', productId).eq('user_id', userId).maybeSingle();
+  if (!product) return { error: 'Campanha não encontrada neste login.' };
+  const campaign = product.google_ads_campaign_name || product.name || 'a campanha';
+  const { data: row } = await db.from('postback_unmatched').select('id, query, created_at, transaction_id, resolved_at').eq('id', unmatchedId).eq('user_id', userId).maybeSingle();
+  if (!row) return { error: 'Venda não encontrada.' };
+  if (row.resolved_at) return { error: 'Esta venda já foi ligada a uma campanha ou tirada do total.' };
+  const params = new URLSearchParams(row.query || '');
+  if (!row.transaction_id) params.set('orderid', `am-${String(row.id).slice(0, 8)}`);
+
+  const tid = params.get('orderid') || params.get('tid') || params.get('order_id') || params.get('transid');
+  if (tid) {
+    const { data: same } = await db.from('postback_events').select('product_id').eq('transaction_id', tid).eq('event_type', 'sale').limit(20);
+    const ids = (same || []).map(s => s.product_id);
+    if (ids.length) {
+      const { data: owned } = await db.from('products').select('name, google_ads_campaign_name').eq('user_id', userId).in('id', ids).limit(1);
+      if (owned?.[0]) return { error: `O pedido ${tid} já está registrado em ${owned[0].google_ads_campaign_name || owned[0].name}.` };
+    }
+  }
+
+  const res = await processPostback(params, userId, { at: row.created_at, productId: product.id });
+  if (res.status !== 200) return { error: 'Não foi possível registrar a venda. Tente de novo.' };
+  await db.from('postback_unmatched').update({ resolved_at: new Date().toISOString(), product_id: product.id, note: `Ligada à mão à campanha ${campaign}, sem visita.` }).eq('id', row.id)
+    .then(r => r.error ? db.from('postback_unmatched').update({ resolved_at: new Date().toISOString(), product_id: product.id }).eq('id', row.id) : r);
+  return { ok: true, campaign };
+}
+
+/**
+ * Tira a venda sem campanha do total e do aviso, sem apagar: ela continua em
+ * postback_unmatched, marcada como resolvida sem campanha e com o motivo.
+ */
+export async function dismissUnmatchedSale(db: SupabaseClient, userId: string, unmatchedId: string): Promise<{ error: string } | { ok: true }> {
+  const { data: row } = await db.from('postback_unmatched').select('id, resolved_at').eq('id', unmatchedId).eq('user_id', userId).maybeSingle();
+  if (!row) return { error: 'Venda não encontrada.' };
+  if (row.resolved_at) return { error: 'Esta venda já foi ligada a uma campanha ou tirada do total.' };
+  const at = new Date().toISOString();
+  const { error } = await db.from('postback_unmatched').update({ resolved_at: at, note: `Tirada do total à mão em ${at.slice(0, 10)}.` }).eq('id', row.id);
+  return error ? { error: 'Não foi possível tirar a venda. Tente de novo.' } : { ok: true };
+}
