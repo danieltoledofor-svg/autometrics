@@ -9,8 +9,8 @@ import { containsPhrase, familyKey, hasSymbols, isStop, norm, titleCase, words }
  * Os termos de todas as campanhas do nicho, somados no banco (term_rollup).
  * Cada termo ganha:
  *   - área: a primeira área cujas palavras ele contém (a mais específica);
- *   - tipo: produto/marca (nome do produto da campanha), cauda longa (5+ palavras),
- *     mecanismo (está numa área de mecanismo) ou amplo;
+ *   - tipo: produto/marca (nome do produto da campanha), mecanismo (está numa
+ *     área de mecanismo), cauda longa (5+ palavras) ou amplo;
  *   - sinais: vende bem / perto da meta / caro (pela meta de CPA das campanhas),
  *     só gasto (gastou uma meta sem vender), crescendo / caindo (cliques dos
  *     últimos 7 dias contra os 7 anteriores) e novo (primeiro clique há até 14 dias).
@@ -25,7 +25,7 @@ export type PeriodDays = 7 | 30 | 90;
 export type Kind = 'mecanismo' | 'amplo' | 'cauda_longa' | 'produto';
 export type Signal = 'vende_bem' | 'perto' | 'caro' | 'so_gasto' | 'crescendo' | 'caindo' | 'novo';
 
-export interface Area { id: string; name: string; words: string[]; kind: 'mecanismo' | 'amplo'; status: string; source: string; evidence?: any }
+export interface Area { id: string; name: string; words: string[]; kind: 'mecanismo' | 'amplo' | 'produto'; status: string; source: string; evidence?: any }
 
 export interface TermRow {
   term: string; family: string; area: string | null; kind: Kind; signals: Signal[];
@@ -63,26 +63,46 @@ export function areaOf(term: string, areas: Area[]): Area | null {
   return best;
 }
 
-/** Palavras do nome do produto nas campanhas ("ALKAMELT", "BLOODPRIL"): termo com uma delas é de produto/marca. */
-function productWords(campaigns: Campaign[], niche: Niche): Set<string> {
-  const generic = new Set(niche.words.flatMap(w => words(w)));
-  const out = new Set<string>();
-  for (const c of campaigns) {
-    const clean = c.name.replace(/\[[^\]]*\]/g, ' ');
-    for (const w of words(clean)) {
-      if (w.length >= 5 && /^[a-z]+$/.test(w) && !generic.has(w) && !isStop(w)) out.add(w);
+/**
+ * Nome de produto ("alkamelt", "bloodpril"): palavra do nome das campanhas que,
+ * nos termos, aparece quase só nas campanhas que têm essa palavra no nome.
+ * "baking" está no nome de algumas campanhas, mas aparece nos termos de
+ * dezenas de outras — então é mecanismo, não produto.
+ * Mais as palavras das áreas do tipo produto, se o usuário criou alguma.
+ */
+function productWords(b: Base): Set<string> {
+  const generic = new Set(b.niche.words.flatMap(w => words(w)));
+  const named = new Map<string, Set<string>>();
+  for (const c of b.campaigns) {
+    for (const w of words(c.name.replace(/\[[^\]]*\]/g, ' '))) {
+      if (w.length < 5 || !/^[a-z]+$/.test(w) || generic.has(w) || isStop(w)) continue;
+      if (!named.has(w)) named.set(w, new Set());
+      named.get(w)!.add(c.id);
     }
   }
-  // Palavras de nome de campanha que também são comuns na pesquisa ficam de fora.
-  for (const w of ['review', 'reviews', 'digest', 'health', 'wellness', 'healthy', 'official', 'natural', 'formula', 'drops', 'gummies', 'grupo', 'campanha', 'teste', 'topo', 'fundo', 'pressao', 'memoria', 'weight', 'brain', 'blood', 'sugar', 'joint', 'nerve', 'prostate', 'gringa', 'robusta', 'cookie', 'cookies', 'mundo', 'duplicada']) out.delete(w);
+  const seen = new Map<string, Set<string>>();
+  for (const r of b.rows) {
+    for (const w of new Set(words(r.term))) {
+      if (!named.has(w)) continue;
+      if (!seen.has(w)) seen.set(w, new Set());
+      for (const p of r.products) seen.get(w)!.add(p);
+    }
+  }
+  const out = new Set<string>();
+  for (const [w, camps] of seen) {
+    const own = [...camps].filter(p => named.get(w)!.has(p)).length;
+    if (own / camps.size >= 0.6) out.add(w);
+  }
+  for (const a of b.areas) if (a.kind === 'produto' && a.status === 'ativa') for (const w of a.words) out.add(norm(w));
   return out;
 }
 
 export function kindOf(term: string, area: Area | null, product: Set<string>): Kind {
   const ws = words(term);
-  if (ws.some(w => product.has(w))) return 'produto';
-  if (ws.length >= 5) return 'cauda_longa';
+  const t = ` ${ws.join(' ')} `;
+  if (ws.some(w => product.has(w)) || [...product].some(p => p.includes(' ') && t.includes(` ${p} `)) || area?.kind === 'produto') return 'produto';
   if (area && area.kind === 'mecanismo') return 'mecanismo';
+  if (ws.length >= 5) return 'cauda_longa';
   return 'amplo';
 }
 
@@ -91,7 +111,7 @@ export interface Options { niche: string; days: PeriodDays }
 export interface Base {
   niche: Niche; niches: Niche[]; areas: Area[]; currency: string; other_currency: number;
   campaigns: Campaign[]; period: { from: string; to: string; prev_from: string; days: number; today: string };
-  rows: TermRow[]; targets: Map<string, number>;
+  rows: TermRow[]; targets: Map<string, number>; checkout: Set<string>;
 }
 
 const memo = new Map<string, { at: number; base: Base }>();
@@ -137,7 +157,7 @@ export async function loadBase(userId: string, o: Options, fresh = false): Promi
   const days: any[] = [];
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100);
-    jobs.push(async () => { days.push(...await fetchAll((a, b) => db.from('daily_metrics').select('product_id, date, cost, google_conversions, target_cpa, bidding_strategy').in('product_id', chunk).gte('date', addDays(to, -29)).lte('date', to).range(a, b))); });
+    jobs.push(async () => { days.push(...await fetchAll((a, b) => db.from('daily_metrics').select('product_id, date, cost, google_conversions, target_cpa, bidding_strategy, google_conversion_actions').in('product_id', chunk).gte('date', addDays(to, -29)).lte('date', to).range(a, b))); });
   }
   const queue = [...jobs];
   await Promise.all(Array.from({ length: 4 }, async () => { for (let j = queue.shift(); j; j = queue.shift()) await j(); }));
@@ -146,7 +166,10 @@ export async function loadBase(userId: string, o: Options, fresh = false): Promi
   const targets = new Map<string, number>();
   const sums = new Map<string, { cost: number; conv: number }>();
   const lastTarget = new Map<string, { date: string; v: number }>();
+  // Campanha que mede checkout: alguma ação de conversão com nome de checkout nos últimos 30 dias.
+  const checkoutOk = new Set<string>();
   for (const d of days) {
+    if (d.google_conversion_actions && Object.keys(d.google_conversion_actions).some(k => /(check|(^|[^a-z])ck)/i.test(k))) checkoutOk.add(d.product_id);
     const s = sums.get(d.product_id) || { cost: 0, conv: 0 };
     s.cost += n(d.cost); s.conv += n(d.google_conversions); sums.set(d.product_id, s);
     if (n(d.target_cpa) > 0 && !/ROAS|CONVERSION_VALUE/i.test(String(d.bidding_strategy || ''))) {
@@ -174,7 +197,6 @@ export async function loadBase(userId: string, o: Options, fresh = false): Promi
     cur.products.push(...(r.products || []));
     if (r.first_seen && (!cur.first_seen || r.first_seen < cur.first_seen)) cur.first_seen = r.first_seen;
   }
-  const checkoutOk = new Set(campaigns.filter(c => c.checkout).map(c => c.id));
   const rows: TermRow[] = [...merged.values()].map(r => {
     const products: string[] = [...new Set<string>(r.products || [])];
     const ts = products.map(p => targets.get(p) || 0).filter(x => x > 0);
@@ -195,7 +217,7 @@ export async function loadBase(userId: string, o: Options, fresh = false): Promi
 
   const base: Base = {
     niche, niches, areas: await loadAreas(userId, niche.id), currency, other_currency: inNiche.length - campaigns.length,
-    campaigns, period: { from, to, prev_from: prevFrom, days: o.days, today }, rows, targets,
+    campaigns, period: { from, to, prev_from: prevFrom, days: o.days, today }, rows, targets, checkout: checkoutOk,
   };
   classify(base);
   memo.set(key, { at: Date.now(), base });
@@ -204,7 +226,7 @@ export async function loadBase(userId: string, o: Options, fresh = false): Promi
 
 /** Área, tipo e sinais (refeito quando as áreas mudam). */
 export function classify(b: Base) {
-  const product = productWords(b.campaigns, b.niche);
+  const product = productWords(b);
   const newSince = addDays(b.period.to, -13);
   for (const r of b.rows) {
     const area = areaOf(r.term, b.areas);
@@ -326,10 +348,14 @@ export interface Suggestion { phrase: string; name: string; terms: number; campa
 export function suggestAreas(b: Base, max = 8): Suggestion[] {
   const known = b.areas.flatMap(a => a.words.map(w => words(w).join(' ')));
   const nicheWords = new Set(b.niche.words.flatMap(w => words(w)));
-  const product = productWords(b.campaigns, b.niche);
+  const product = productWords(b);
   const generic = new Set(('loss lose losing weight fat belly diet fast quick natural naturally pill pills supplement supplements remedy remedies cure treatment home '
     + 'women men woman man over after day days week weeks night morning recipe recipes trick tricks hack plan way ways tips help doctor reviews review buy price cost free '
-    + 'side effects effect amazon walmart reddit 2025 2026 2027 youtube video does work really get without with old age 40 50 60 70 high low natural').split(' '));
+    + 'side effects effect amazon walmart reddit 2025 2026 2027 youtube video does work really get without with old age 40 50 60 70 high low natural '
+    + 'lower lowering reduce reducing down bring cause causes caused food foods eat eating product products ingredient ingredients medication medications medicine '
+    + 'drink drinks water shot shots new old real fake legit scam official website site buy order online usa us canada uk australia number one'
+    + ' fastest easy easiest simple naturally quickly overnight daily per pound pounds lbs kg control controlled immediately instantly instant permanently forever '
+    + 'symptoms symptom signs normal level levels range chart test').split(' '));
   const ok = (w: string) => !isStop(w) && !nicheWords.has(w) && !generic.has(w) && !product.has(w) && !/^\d+$/.test(w) && !hasSymbols(w);
   const cand = new Map<string, { terms: Set<string>; products: Set<string>; clicks: number; c7: number; p7: number; sales: number; cost: number; first: string | null; newTerms: number }>();
   const newSince = addDays(b.period.to, -20);
@@ -360,7 +386,7 @@ export function suggestAreas(b: Base, max = 8): Suggestion[] {
     .map(([g, c]) => ({
       phrase: g, name: titleCase(g), terms: c.terms.size, campaigns: c.products.size, clicks: c.clicks, clicks_7: c.c7, clicks_p7: c.p7,
       sales: r2(c.sales), cost: r2(c.cost), first_seen: c.first, examples: [...c.terms].slice(0, 5),
-      emerging: c.c7 >= Math.max(10, c.p7 * 1.4) || c.newTerms >= c.terms.size * 0.5,
+      emerging: c.c7 >= Math.max(20, c.p7 * 1.5) && c.newTerms >= c.terms.size * 0.4,
     }));
   // Trecho maior que cobre quase tudo do menor ganha ("bariatric yogurt" no lugar de "yogurt").
   list = list.filter(s => !list.some(o => o !== s && o.phrase.includes(s.phrase) && o.terms >= s.terms * 0.7));

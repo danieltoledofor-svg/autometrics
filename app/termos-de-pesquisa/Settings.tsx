@@ -75,7 +75,7 @@ export function Settings({ niche, onChanged }: { niche: string; onChanged: () =>
             <div className={`${cls.card} p-4 mb-3 grid gap-3 md:grid-cols-[1fr_2fr_auto_auto] items-end`}>
               <label className="grid gap-1"><span className={cls.label}>Nome</span><input autoFocus className={cls.input} value={areaEdit.name} onChange={e => setAreaEdit({ ...areaEdit, name: e.target.value })} /></label>
               <label className="grid gap-1"><span className={cls.label}>Palavras (separe por vírgula)</span><input className={cls.input} value={areaEdit.words} onChange={e => setAreaEdit({ ...areaEdit, words: e.target.value })} /></label>
-              <select aria-label="Tipo da área" value={areaEdit.kind} onChange={e => setAreaEdit({ ...areaEdit, kind: e.target.value })} className={cls.input}><option value="mecanismo">Mecanismo</option><option value="amplo">Amplo</option></select>
+              <select aria-label="Tipo da área" value={areaEdit.kind} onChange={e => setAreaEdit({ ...areaEdit, kind: e.target.value })} className={cls.input}><option value="mecanismo">Mecanismo</option><option value="amplo">Amplo</option><option value="produto">Nome de produto</option></select>
               <div className="flex gap-2">
                 <button disabled={busy} onClick={() => save({ action: 'area_save', niche, ...areaEdit }, () => setAreaEdit(null))} className={`${cls.btn} ${cls.primary}`}>Salvar</button>
                 <button onClick={() => setAreaEdit(null)} className={`${cls.btn} ${cls.quiet}`}>Cancelar</button>
@@ -89,7 +89,7 @@ export function Settings({ niche, onChanged }: { niche: string; onChanged: () =>
                 <tr key={a.id} className="hover:bg-surface-2">
                   <td className={`${cls.td} text-ink`}>{a.name}</td>
                   <td className={`${cls.td} !text-left text-ink-muted max-w-[300px] truncate`}>{a.words.join(', ')}</td>
-                  <td className={`${cls.td} !text-left`}>{a.kind === 'amplo' ? 'Amplo' : 'Mecanismo'}</td>
+                  <td className={`${cls.td} !text-left`}>{a.kind === 'amplo' ? 'Amplo' : a.kind === 'produto' ? 'Nome de produto' : 'Mecanismo'}</td>
                   <td className={`${cls.td} !text-left text-ink-subtle`}>{a.source === 'sistema' ? 'sistema' : a.source === 'sugestao' ? 'sugestão aceita' : 'você'}</td>
                   <td className={cls.td}>{int(a.terms)}</td>
                   <td className={cls.td}>

@@ -32,13 +32,19 @@ const errorOf = (e: any) => (e?.message === 'MIGRATION' || /term_rollup|term_cam
 async function seed(userId: string, b: Base) {
   const db = supabaseAdmin();
   if (!b.niche.areas_seeded && b.rows.length) {
-    const found = suggestAreas(b, 10).filter(s => s.terms >= 5 && s.clicks >= 30).slice(0, 8);
-    if (found.length) {
-      await db.from('term_areas').insert(found.map(s => ({
+    // Uma de cada vez: depois de "baking soda" virar área, "lemon" é contado só nos termos que sobraram.
+    const created: any[] = [];
+    for (let i = 0; i < 8; i++) {
+      const s = suggestAreas(b, 1)[0];
+      if (!s || s.terms < 5 || s.clicks < 30) break;
+      created.push({
         user_id: userId, niche_id: b.niche.id, name: s.name, words: [s.phrase], kind: 'mecanismo', status: 'ativa', source: 'sistema',
         evidence: { terms: s.terms, campaigns: s.campaigns, clicks: s.clicks, sales: s.sales, examples: s.examples },
-      })));
+      });
+      b.areas.push({ id: `novo-${i}`, name: s.name, words: [s.phrase], kind: 'mecanismo', status: 'ativa', source: 'sistema' });
+      classify(b);
     }
+    if (created.length) await db.from('term_areas').insert(created);
     await db.from('term_niches').update({ areas_seeded: true }).eq('id', b.niche.id);
     b.niche.areas_seeded = true;
     b.areas = await loadAreas(userId, b.niche.id);
@@ -116,7 +122,7 @@ export async function GET(request: Request) {
         const x = perDay.get(d) || { cost: 0, clicks: 0, sales: 0 };
         days.push({ date: d, cost: Math.round(x.cost * 100) / 100, clicks: x.clicks, sales: Math.round(x.sales * 100) / 100 });
       }
-      const checkoutCamps = new Set(b.campaigns.filter(c => c.checkout).map(c => c.id));
+      const checkoutCamps = b.checkout;
       const row = members.length === 1 ? members[0] : listRows({ ...b, rows: members }, { families: true, limit: 1 }).rows[0];
       await withTranslations(members);
       // Fora do Google: o que a última coleta trouxe com as palavras do termo.
@@ -212,7 +218,7 @@ export async function POST(request: Request) {
         const name = String(body.name || '').trim().slice(0, 60);
         const ws = cleanList(body.words, 20).map(w => w.toLowerCase());
         if (!name || !ws.length) return fail('Dê um nome e pelo menos uma palavra para a área.');
-        const kind = body.kind === 'amplo' ? 'amplo' : 'mecanismo';
+        const kind = body.kind === 'amplo' ? 'amplo' : body.kind === 'produto' ? 'produto' : 'mecanismo';
         if (body.id) {
           if (!await own('term_areas', body.id)) return fail('Área não encontrada.', 404);
           await db.from('term_areas').update({ name, words: ws, kind, status: 'ativa' }).eq('id', body.id);

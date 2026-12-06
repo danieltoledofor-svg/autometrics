@@ -121,7 +121,7 @@ export function Overview({ niche, days, onMeta, openSettings }: Props) {
             <input autoFocus className={cls.input} value={newArea.name} onChange={e => setNewArea({ ...newArea, name: e.target.value })} placeholder="Ex.: Iogurte bariátrico" /></label>
           <label className="grid gap-1"><span className={cls.label}>Palavras que o termo contém (separe por vírgula)</span>
             <input className={cls.input} value={newArea.words} onChange={e => setNewArea({ ...newArea, words: e.target.value })} placeholder="bariatric yogurt, yogurt trick" /></label>
-          <Seg label="Tipo da área" value={newArea.kind} onChange={v => setNewArea({ ...newArea, kind: v })} options={[{ key: 'mecanismo', label: 'Mecanismo' }, { key: 'amplo', label: 'Amplo' }]} />
+          <Seg label="Tipo da área" value={newArea.kind} onChange={v => setNewArea({ ...newArea, kind: v })} options={[{ key: 'mecanismo', label: 'Mecanismo' }, { key: 'amplo', label: 'Amplo' }, { key: 'produto', label: 'Produto' }]} />
           <div className="flex gap-2">
             <button disabled={saving} onClick={saveArea} className={`${cls.btn} ${cls.primary}`}>{saving ? <Loader2 size={14} className="animate-spin" /> : null} Salvar</button>
             <button onClick={() => setNewArea(null)} className={`${cls.btn} ${cls.quiet}`}>Cancelar</button>
@@ -210,8 +210,7 @@ export function Overview({ niche, days, onMeta, openSettings }: Props) {
         <table className="w-full border-collapse">
           <thead><tr>
             <th className={cls.th}>Termo</th>
-            <th className={`${cls.th} !text-left`}>Área</th>
-            <th className={`${cls.th} !text-left`}>Tipo</th>
+            <th className={`${cls.th} !text-left`}>Área · tipo</th>
             <th className={`${cls.th} !text-left`}>Sinal</th>
             <SortTh k="campaigns" label="Campanhas" sort={sort} setSort={setSort} plain />
             <SortTh k="clicks" label="Cliques" sort={sort} setSort={setSort} />
@@ -226,16 +225,15 @@ export function Overview({ niche, days, onMeta, openSettings }: Props) {
               const tone = r.signals.includes('vende_bem') ? 'text-pos' : r.signals.includes('caro') ? 'text-neg' : '';
               return (
                 <tr key={r.term} className="hover:bg-surface-2">
-                  <td className={`${cls.td} max-w-[340px]`}>
+                  <td className={`${cls.td} max-w-[280px]`}>
                     <button onClick={() => setOpen({ term: r.term, family: families })} className="text-left text-ink hover:text-brand-text truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded">
                       {r.term}{r.variations ? <span className="text-ink-subtle"> +{r.variations}</span> : null}
                       {jev[r.term] === 'firme' && <span className="ml-1.5 text-[11px] text-brand-text" title="Jev: padrão firme">● firme</span>}
                     </button>
                     {r.translation && <span className="block text-[11px] text-ink-subtle truncate">“{r.translation}”</span>}
                   </td>
-                  <td className={`${cls.td} !text-left text-ink-muted`}>{areaName(r.area)}</td>
-                  <td className={`${cls.td} !text-left`}><span className={`${cls.tag} bg-surface-3 text-ink-subtle`}>{KIND[r.kind]}</span></td>
-                  <td className={`${cls.td} !text-left`}><Signals list={r.signals} /></td>
+                  <td className={`${cls.td} !text-left text-ink-muted max-w-[180px]`}><span className="block truncate">{areaName(r.area)}</span><span className="block text-[11px] text-ink-subtle">{KIND[r.kind]}</span></td>
+                  <td className={`${cls.td} !text-left !whitespace-normal min-w-[96px] max-w-[150px]`}><Signals list={r.signals} /></td>
                   <td className={cls.td}>{r.campaigns}</td>
                   <td className={cls.td}>{int(r.clicks)}</td>
                   <td className={cls.td}>{money(r.cost)}</td>
@@ -246,7 +244,7 @@ export function Overview({ niche, days, onMeta, openSettings }: Props) {
                 </tr>
               );
             })}
-            {!data.rows.length && <tr><td colSpan={11} className="px-3 py-6 text-center text-[13px] text-ink-subtle">Nenhum termo com estes filtros.</td></tr>}
+            {!data.rows.length && <tr><td colSpan={10} className="px-3 py-6 text-center text-[13px] text-ink-subtle">Nenhum termo com estes filtros.</td></tr>}
           </tbody>
         </table>
       </div>

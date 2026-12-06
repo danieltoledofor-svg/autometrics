@@ -47,7 +47,7 @@ export async function loadNiches(userId: string): Promise<Niche[]> {
   return (ins.data || []).sort((a: any, b: any) => a.position - b.position) as Niche[];
 }
 
-export interface Campaign { id: string; name: string; currency: string; niche: string | null; via: 'marcacao' | 'termos' | null; checkout: boolean }
+export interface Campaign { id: string; name: string; currency: string; niche: string | null; via: 'marcacao' | 'termos' | null }
 
 const cache = new Map<string, { at: number; key: string; list: Campaign[] }>();
 
@@ -67,27 +67,27 @@ export async function campaignsByNiche(userId: string, niches: Niche[]): Promise
 
   const list: Campaign[] = products.map(p => {
     const n = byTag(String(p.name || ''));
-    return { id: p.id, name: String(p.name || ''), currency: String(p.currency || 'USD').toUpperCase(), niche: n?.id || null, via: n ? 'marcacao' : null, checkout: false };
+    return { id: p.id, name: String(p.name || ''), currency: String(p.currency || 'USD').toUpperCase(), niche: n?.id || null, via: n ? 'marcacao' : null };
   });
 
-  // Termos mais clicados de cada campanha: dão o nicho de quem não tem marcação e dizem se ela mede checkout.
-  const since = addDays(todayIn('America/Sao_Paulo'), -60);
-  const ids = list.map(c => c.id);
+  // Sem marcação: os termos mais clicados nos últimos 180 dias dizem o nicho.
+  const since = addDays(todayIn('America/Sao_Paulo'), -180);
+  const ids = list.filter(c => !c.niche).map(c => c.id);
   const top: any[] = [];
-  for (let i = 0; i < ids.length; i += 80) {
-    const chunk = ids.slice(i, i + 80);
-    top.push(...await fetchAll((a, b) => db.rpc('term_campaign_top', { p_ids: chunk, p_from: since, p_limit: 40 }).range(a, b)));
+  for (let i = 0; i < ids.length; i += 40) {
+    const chunk = ids.slice(i, i + 40);
+    top.push(...await fetchAll((a, b) => db.rpc('term_campaign_top', { p_ids: chunk, p_from: since, p_limit: 25 }).range(a, b)));
   }
   const byCampaign = new Map<string, { term: string; clicks: number }[]>();
-  const checkout = new Set<string>();
   for (const r of top) {
-    if (r.has_checkout) checkout.add(r.product_id);
     if (!byCampaign.has(r.product_id)) byCampaign.set(r.product_id, []);
     byCampaign.get(r.product_id)!.push({ term: norm(r.term), clicks: Number(r.clicks) || 0 });
   }
   for (const c of list) {
-    c.checkout = checkout.has(c.id);
     if (c.niche) continue;
+    // Palavra do nicho no próprio nome da campanha ("[TOPO] MEMORY …") também vale.
+    const byName = active.find(n => n.words.some(w => containsPhrase(c.name, w)));
+    if (byName) { c.niche = byName.id; c.via = 'termos'; continue; }
     const terms = byCampaign.get(c.id) || [];
     const total = terms.reduce((s, t) => s + t.clicks, 0);
     if (total < 5) continue;

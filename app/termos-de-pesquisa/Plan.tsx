@@ -57,6 +57,7 @@ export function Plan({ niche, nicheName, currency }: { niche: string; nicheName:
           <button disabled={busy || !ai || input.trim().length < 8} onClick={make} className={`${cls.btn} ${cls.primary}`}>
             {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} aria-hidden="true" />} Montar plano
           </button>
+          {!ai && <span className="text-[13px] text-warn">A IA não está ligada neste servidor (falta a chave da OpenRouter).</span>}
           <span className={cls.help}>A IA lê os termos dos últimos 90 dias de todas as campanhas do nicho e a última leitura do mercado. Custa cerca de 1 centavo de dólar.</span>
         </div>
         <ErrorBox text={error} />

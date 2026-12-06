@@ -66,7 +66,7 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
 }
 
 export function Signals({ list }: { list: string[] }) {
-  return <>{list.map(s => <span key={s} title={SIGNAL[s]?.help} className={`${cls.tag} ${SIGNAL[s]?.cls || ''} mr-1`}>{SIGNAL[s]?.label || s}</span>)}</>;
+  return <span className="inline-flex flex-wrap gap-1">{list.map(s => <span key={s} title={SIGNAL[s]?.help} className={`${cls.tag} ${SIGNAL[s]?.cls || ''} whitespace-nowrap`}>{SIGNAL[s]?.label || s}</span>)}</span>;
 }
 
 export function Growth({ c7, p7 }: { c7: number; p7: number }) {
