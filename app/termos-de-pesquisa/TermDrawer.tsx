@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Loader2, X } from 'lucide-react';
-import { api, cls, ddmm, ErrorBox, Growth, int, KIND, moneyFn, qty, Signals, when } from './ui';
+import { api, cls, DataTable, ddmm, ErrorBox, Growth, int, KIND, moneyFn, qty, Signals, when } from './ui';
 
 /** Tela 2: um termo (ou a família dele) — dia a dia, campanhas, palavras-chave e o que se fala fora do Google. */
 
@@ -34,15 +34,15 @@ export function TermDrawer({ niche, days, term, family, onClose, areaName }: { n
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden="true" />
       <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Termo ${term}`}
-        className="relative w-full max-w-[720px] h-full overflow-y-auto bg-surface-1 border-l border-line-strong p-5 md:p-6 focus:outline-none">
-        <div className="flex justify-between gap-3">
+        className="relative w-full max-w-[860px] h-full overflow-y-auto bg-surface-1 border-l border-line-strong p-4 md:p-6 focus:outline-none">
+        <div className="sticky top-0 z-10 -mx-4 md:-mx-6 -mt-4 md:-mt-6 px-4 md:px-6 pt-3 md:pt-5 pb-3 bg-surface-1 border-b border-line flex justify-between gap-3">
           <div className="min-w-0">
             <div className={cls.help}>{data?.niche?.name}{data?.area ? ` › ${data.area.name}` : ''}{r ? ` · ${KIND[r.kind]}` : ''}</div>
-            <h2 className="text-[22px] font-semibold tracking-[-0.4px] text-ink break-words">{term}</h2>
+            <h2 className="text-[19px] md:text-[22px] leading-tight font-semibold tracking-[-0.4px] text-ink break-words">{term}</h2>
             {r?.translation && <div className="text-[13px] text-ink-subtle">Tradução: “{r.translation}”</div>}
             {data?.members?.length > 1 && <div className="text-[13px] text-ink-subtle mt-0.5">Família com {data.members.length} termos (mesmas palavras, em outra ordem ou no plural)</div>}
           </div>
-          <button onClick={onClose} aria-label="Fechar" className={`${cls.btn} ${cls.quiet} w-8 px-0 justify-center`}><X size={16} /></button>
+          <button onClick={onClose} aria-label="Fechar" className={`${cls.btn} ${cls.secondary} w-9 h-9 px-0 justify-center shrink-0`}><X size={18} aria-hidden="true" /></button>
         </div>
 
         <ErrorBox text={error} />
@@ -62,26 +62,24 @@ export function TermDrawer({ niche, days, term, family, onClose, areaName }: { n
             </div>
 
             <div className={`${cls.card} p-4`}>
-              <div className="flex justify-between"><h3 className={cls.h2}>Dia a dia</h3>
+              <div className="flex flex-wrap justify-between gap-x-3"><h3 className={cls.h2}>Dia a dia</h3>
                 <span className={cls.help}><span className="inline-block w-2 h-2 rounded-sm bg-chart-2 mr-1" />custo <span className="inline-block w-2 h-2 rounded-sm bg-chart-1 ml-2 mr-1" />vendas</span></div>
               <DayChart days={data.days} money={money} />
             </div>
 
             <div>
-              <div className="flex justify-between items-baseline mb-2"><h3 className={cls.h2}>Em quais campanhas apareceu</h3><span className={cls.help}>{data.campaigns.length} campanhas · {data.period.days} dias</span></div>
-              <div className={`${cls.card} overflow-x-auto`}>
-                <table className="w-full border-collapse">
-                  <thead><tr><th className={cls.th}>Campanha</th><th className={`${cls.th} !text-left`}>Palavra-chave que acionou</th><th className={cls.th}>Custo</th><th className={cls.th}>Vendas</th><th className={cls.th}>Custo/venda</th></tr></thead>
-                  <tbody>{data.campaigns.map((c: any) => (
-                    <tr key={c.id} className="hover:bg-surface-2">
-                      <td className={`${cls.td} max-w-[220px]`}><Link href={`/products/${c.id}`} className="text-ink hover:text-brand-text truncate block">{c.name}</Link></td>
-                      <td className={`${cls.td} !text-left text-ink-muted max-w-[220px] truncate`}>{c.keywords.map((k: any) => `${k.text}${k.match ? ` (${MATCH[k.match] || k.match.toLowerCase()})` : ''}`).join(' · ') || '—'}</td>
-                      <td className={cls.td}>{money(c.cost)}</td>
-                      <td className={cls.td}>{qty(c.sales)}</td>
-                      <td className={`${cls.td} ${c.cpa !== null && c.target ? (c.cpa <= c.target ? 'text-pos' : c.cpa > c.target * 1.25 ? 'text-neg' : '') : ''}`}>{c.cpa === null ? <span className="text-ink-faint">—</span> : money(c.cpa)}</td>
-                    </tr>
-                  ))}</tbody>
-                </table>
+              <div className="flex flex-wrap justify-between items-baseline gap-x-3 mb-2"><h3 className={cls.h2}>Em quais campanhas apareceu</h3><span className={cls.help}>{data.campaigns.length} campanhas · {data.period.days} dias</span></div>
+              <div className={`${cls.card} overflow-hidden`}>
+                <DataTable label="Campanhas em que o termo apareceu" rows={data.campaigns} rowKey={(c: any) => c.id} cols={[
+                  { key: 'name', label: 'Campanha', text: true, main: true, min: '200px', cell: (c: any) => <Link href={`/products/${c.id}`} className="text-ink hover:text-brand-text">{c.name}</Link> },
+                  { key: 'kw', wide: true, label: 'Palavra-chave que acionou', text: true, min: '180px', cell: (c: any) => c.keywords.length
+                    ? <ul className="space-y-0.5 text-ink-muted">{c.keywords.map((k: any) => <li key={`${k.text}${k.match}`}>{k.text}{k.match ? <span className="text-ink-subtle"> · {MATCH[k.match] || k.match.toLowerCase()}</span> : null}</li>)}</ul>
+                    : <span className="text-ink-faint">—</span> },
+                  { key: 'cost', label: 'Custo', cell: (c: any) => money(c.cost) },
+                  { key: 'sales', label: 'Vendas', cell: (c: any) => qty(c.sales) },
+                  { key: 'cpa', label: 'Custo/venda', tone: (c: any) => c.cpa !== null && c.target ? (c.cpa <= c.target ? 'text-pos' : c.cpa > c.target * 1.25 ? 'text-neg' : '') : '',
+                    cell: (c: any) => c.cpa === null ? <span className="text-ink-faint">—</span> : money(c.cpa) },
+                ]} />
               </div>
             </div>
 
@@ -104,12 +102,12 @@ export function TermDrawer({ niche, days, term, family, onClose, areaName }: { n
               {!data.outside.collected ? (
                 <p className="text-[13px] text-ink-subtle mt-2">Ainda não há coleta do mercado neste nicho. Ela é feita na aba “Mercado (fora do Google)”.</p>
               ) : (
-                <ul className="mt-2 space-y-1.5 text-[13px]">
+                <ul className="mt-2 space-y-2 text-[13px] leading-[1.45] break-words">
                   {data.outside.trends.map((t: any) => <li key={t.query}>Google Trends (EUA, 3 meses): “{t.query}” {t.change_pct === null ? '' : <span className={t.change_pct >= 0 ? 'text-pos' : 'text-neg'}>{t.change_pct >= 0 ? '▲' : '▼'} {Math.abs(t.change_pct)}%</span>}</li>)}
                   {data.outside.reddit.map((p: any) => <li key={p.url}>Reddit r/{p.community}: <a href={p.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{p.title}</a> <span className="text-ink-subtle">({p.comments} comentários)</span></li>)}
-                  {data.outside.tiktok.map((v: any) => <li key={v.url}>TikTok: <a href={v.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{v.title.slice(0, 90)}</a> <span className="text-ink-subtle">({int(v.plays)} views)</span></li>)}
-                  {(data.outside.x || []).map((t: any) => <li key={t.url}>X: <a href={t.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{t.title.slice(0, 90)}</a> <span className="text-ink-subtle">({int(t.likes)} curtidas)</span></li>)}
-                  {data.outside.amazon.map((a: any) => <li key={a.url}>Amazon: <a href={a.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{a.title.slice(0, 90)}</a> <span className="text-ink-subtle">({a.stars ?? '—'} estrelas, {int(a.reviews)} avaliações)</span></li>)}
+                  {data.outside.tiktok.map((v: any) => <li key={v.url}>TikTok: <a href={v.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{v.title}</a> <span className="text-ink-subtle">({int(v.plays)} views)</span></li>)}
+                  {(data.outside.x || []).map((t: any) => <li key={t.url}>X: <a href={t.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{t.title}</a> <span className="text-ink-subtle">({int(t.likes)} curtidas)</span></li>)}
+                  {data.outside.amazon.map((a: any) => <li key={a.url}>Amazon: <a href={a.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{a.title}</a> <span className="text-ink-subtle">({a.stars ?? '—'} estrelas, {int(a.reviews)} avaliações)</span></li>)}
                   {!data.outside.trends.length && !data.outside.reddit.length && !data.outside.tiktok.length && !data.outside.amazon.length && !(data.outside.x || []).length && <li className="text-ink-subtle">A última coleta não trouxe nada com as palavras deste termo.</li>}
                 </ul>
               )}
@@ -147,10 +145,9 @@ function DayChart({ days, money }: { days: { date: string; cost: number; sales: 
         {days.map((d, i) => d.sales > 0 && <rect key={d.date} x={P + i * step - 3} y={H - 18 - (d.sales / maxSales) * 50} width={6} height={(d.sales / maxSales) * 50} fill="rgb(var(--am-chart-1))" />)}
         <polyline fill="none" stroke="rgb(var(--am-chart-2))" strokeWidth={2} points={pts} />
         {days.map((d, i) => <rect key={`h${d.date}`} x={P + i * step - step / 2} y={0} width={step} height={H} fill="transparent" onMouseEnter={() => setHover(i)} />)}
-        <text x={P} y={H - 4} fontSize="11" fill="rgb(var(--am-ink-subtle))">{ddmm(days[0]?.date)}</text>
-        <text x={W - P} y={H - 4} fontSize="11" textAnchor="end" fill="rgb(var(--am-ink-subtle))">{ddmm(days[days.length - 1]?.date)}</text>
       </svg>
-      {h && <div className="text-xs text-ink-muted mt-1">{ddmm(h.date)}: {money(h.cost)} · {qty(h.sales)} vendas</div>}
+      <div className="flex justify-between text-[12px] text-ink-subtle -mt-3"><span>{ddmm(days[0]?.date)}</span><span>{ddmm(days[days.length - 1]?.date)}</span></div>
+      {h && <div className="text-[13px] text-ink-muted mt-1">{ddmm(h.date)}: {money(h.cost)} · {qty(h.sales)} vendas</div>}
     </div>
   );
 }

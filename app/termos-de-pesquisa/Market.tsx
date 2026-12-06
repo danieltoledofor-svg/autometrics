@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2, Sparkles, RefreshCw, TrendingUp } from 'lucide-react';
-import { api, cls, Empty, ErrorBox, int, moneyFn, post, qty, usd, when } from './ui';
+import { api, cls, DataTable, Empty, ErrorBox, int, moneyFn, post, qty, usd, when } from './ui';
 import { Competition } from './Competition';
 
 /**
@@ -120,7 +120,7 @@ export function Market({ niche, days }: { niche: string; days: number }) {
             <button key={s} aria-pressed={sources.includes(s)} title={SOURCE_HELP[s]} onClick={() => setSources(v => v.includes(s) ? v.filter(x => x !== s) : [...v, s])}
               className={`rounded-md border px-2.5 h-8 text-[13px] ${sources.includes(s) ? 'bg-surface-3 border-line-strong text-ink' : 'bg-surface-1 border-line text-ink-subtle'}`}>{sources.includes(s) ? '✓ ' : ''}{SOURCE_PT[s]}</button>
           ))}
-          <span className={`${cls.help} ml-auto`}>
+          <span className={`${cls.help} w-full sm:w-auto sm:ml-auto`}>
             Esta coleta: cerca de US$ {estimate.toFixed(2).replace('.', ',')} · gasto no mês: {usd(m.spent_month)}
           </span>
         </div>
@@ -151,24 +151,30 @@ export function Market({ niche, days }: { niche: string; days: number }) {
         )}
 
         {reading?.assuntos?.length > 0 && (
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="w-full border-collapse">
-              <thead><tr><th className={cls.th}>Tendência</th><th className={`${cls.th} !text-left`}>Momento</th><th className={`${cls.th} !text-left`}>Onde aparece</th><th className={`${cls.th} !text-left`}>Nas nossas campanhas</th><th className={`${cls.th} !text-left`}>O que as pessoas falam</th></tr></thead>
-              <tbody>{reading.assuntos.map((a: any) => (
-                <tr key={a.assunto} className="hover:bg-surface-2 align-top">
-                  <td className={`${cls.td} !h-auto py-2.5 text-ink`}>{a.assunto}<div className="text-[11px] text-ink-subtle">busca: “{a.busca}”</div>
-                    <div className="h-1 w-20 rounded bg-surface-3 overflow-hidden mt-1" role="img" aria-label={`Força ${a.forca} de 5`}><div className="h-full bg-chart-1" style={{ width: `${a.forca * 20}%` }} /></div></td>
-                  <td className={`${cls.td} !text-left !h-auto py-2.5`}><span className={`${cls.tag} ${MOMENT[a.momento] || MOMENT.constante}`}>{a.momento || 'constante'}</span></td>
-                  <td className={`${cls.td} !text-left !h-auto py-2.5 whitespace-normal min-w-[120px]`}>{a.fontes.map((f: string) => SOURCE_PT[f]).join(' · ')}</td>
-                  <td className={`${cls.td} !text-left !h-auto py-2.5`}><TestedTag t={a.tested} money={money} /></td>
-                  <td className={`${cls.td} !text-left !h-auto py-2.5 whitespace-normal min-w-[260px] text-ink-muted`}>{a.o_que_dizem}
-                    {a.exemplos?.length > 0 && <div className="mt-1 space-y-0.5">{a.exemplos.slice(0, 2).map((e: any, i: number) => e.url
-                      ? <a key={i} href={e.url} target="_blank" rel="noreferrer" className="block truncate max-w-[360px] text-[11px] text-brand-text hover:underline">{SOURCE_PT[e.src]}: {e.title}</a>
-                      : <div key={i} className="truncate max-w-[360px] text-[11px] text-ink-subtle">{SOURCE_PT[e.src]}: {e.title}</div>)}</div>}
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table>
+          <div className="rounded-lg border border-line overflow-hidden">
+            <DataTable label="Tendências lidas pela IA" rows={reading.assuntos} rowKey={(a: any) => a.assunto} cols={[
+              { key: 'assunto', label: 'Tendência', text: true, main: true, min: '170px', cell: (a: any) => (
+                <>
+                  <span className="text-ink font-medium">{a.assunto}</span>
+                  <span className="block text-[12px] text-ink-subtle">busca: “{a.busca}”</span>
+                  <span className="mt-1 flex items-center gap-1.5" role="img" aria-label={`Força ${a.forca} de 5`}>
+                    <span className="h-1 w-20 rounded bg-surface-3 overflow-hidden"><span className="block h-full bg-chart-1" style={{ width: `${a.forca * 20}%` }} /></span>
+                    <span className="text-[11px] text-ink-subtle">força {a.forca}/5</span>
+                  </span>
+                </>
+              ) },
+              { key: 'momento', label: 'Momento', text: true, cell: (a: any) => <span className={`${cls.tag} ${MOMENT[a.momento] || MOMENT.constante}`}>{a.momento || 'constante'}</span> },
+              { key: 'fontes', wide: true, label: 'Onde aparece', text: true, min: '120px', cell: (a: any) => a.fontes.map((f: string) => SOURCE_PT[f]).join(' · ') },
+              { key: 'tested', label: 'Nas nossas campanhas', wide: true, text: true, min: '150px', cell: (a: any) => <TestedTag t={a.tested} money={money} /> },
+              { key: 'dizem', wide: true, label: 'O que as pessoas falam', text: true, min: '280px', cell: (a: any) => (
+                <>
+                  <span className="text-ink-muted">{a.o_que_dizem}</span>
+                  {a.exemplos?.length > 0 && <span className="mt-1.5 block space-y-1">{a.exemplos.slice(0, 2).map((e: any, i: number) => e.url
+                    ? <a key={i} href={e.url} target="_blank" rel="noreferrer" className="block line-clamp-2 text-[12px] text-brand-text hover:underline">{SOURCE_PT[e.src]}: {e.title}</a>
+                    : <span key={i} className="block line-clamp-2 text-[12px] text-ink-subtle">{SOURCE_PT[e.src]}: {e.title}</span>)}</span>}
+                </>
+              ) },
+            ]} />
           </div>
         )}
         {reading?.dores?.length > 0 && (
@@ -181,22 +187,15 @@ export function Market({ niche, days }: { niche: string; days: number }) {
             {trends.length > 10 && <button onClick={() => setAllSignals(!allSignals)} className="text-[12px] text-brand-text hover:underline">{allSignals ? 'Mostrar menos' : 'Ver todos'}</button>}
           </div>
           {!trends.length ? <p className="text-[13px] text-ink-subtle mt-1">{has ? 'A última coleta não trouxe nada que se repita entre as fontes. Colete mais fontes ou use assuntos mais amplos.' : 'Ainda não há coleta neste nicho.'}</p> : (
-            <div className="overflow-x-auto rounded-lg border border-line mt-1.5">
-              <table className="w-full border-collapse">
-                <thead><tr><th className={cls.th}>Trecho</th><th className={`${cls.th} !text-left`}>Sinal</th><th className={`${cls.th} !text-left`}>Fontes</th><th className={cls.th}>Menções</th><th className={`${cls.th} !text-left`}>Subindo</th><th className={`${cls.th} !text-left`}>Nas campanhas</th></tr></thead>
-                <tbody>{(allSignals ? trends : trends.slice(0, 10)).map((t: any) => (
-                  <tr key={t.phrase} className="hover:bg-surface-2 align-top">
-                    <td className={`${cls.td} !h-auto py-2 text-ink max-w-[220px]`}><span className="block truncate" title={t.examples.map((e: any) => e.title).join(' · ')}>{t.phrase}</span></td>
-                    <td className={`${cls.td} !text-left !h-auto py-2`}><span className={`${cls.tag} ${LEVEL[t.level]}`}>{t.level}</span></td>
-                    <td className={`${cls.td} !text-left !h-auto py-2 whitespace-normal text-ink-muted text-[12px]`}>{t.sources.map((s: string) => SOURCE_PT[s]).join(' · ')}</td>
-                    <td className={`${cls.td} !h-auto py-2`}>{t.mentions}</td>
-                    <td className={`${cls.td} !text-left !h-auto py-2 text-[12px]`}>
-                      {[t.rising ? `Trends ${t.rising}` : '', t.tiktok_up ? 'TikTok ↑' : '', t.change === 'nova' ? 'nova' : t.change === 'subindo' ? 'mais que antes' : t.change === 'caindo' ? 'menos que antes' : ''].filter(Boolean).join(' · ') || <span className="text-ink-faint">—</span>}
-                    </td>
-                    <td className={`${cls.td} !text-left !h-auto py-2`}><TestedTag t={t.tested} money={money} /></td>
-                  </tr>
-                ))}</tbody>
-              </table>
+            <div className="rounded-lg border border-line overflow-hidden mt-1.5">
+              <DataTable label="Sinais encontrados nas fontes" rows={allSignals ? trends : trends.slice(0, 10)} rowKey={(t: any) => t.phrase} cols={[
+                { key: 'phrase', label: 'Assunto', text: true, main: true, min: '150px', cell: (t: any) => <span className="text-ink" title={t.examples.map((e: any) => e.title).join(' · ')}>{t.phrase}</span> },
+                { key: 'level', label: 'Sinal', text: true, cell: (t: any) => <span className={`${cls.tag} ${LEVEL[t.level]}`}>{t.level}</span> },
+                { key: 'sources', label: 'Fontes', text: true, min: '160px', cell: (t: any) => <span className="text-ink-muted">{t.sources.map((x: string) => SOURCE_PT[x]).join(' · ')}</span> },
+                { key: 'mentions', label: 'Menções', cell: (t: any) => t.mentions },
+                { key: 'rising', label: 'Subindo', text: true, min: '110px', cell: (t: any) => [t.rising ? `Trends ${t.rising}` : '', t.tiktok_up ? 'TikTok ↑' : '', t.change === 'nova' ? 'nova' : t.change === 'subindo' ? 'mais que antes' : t.change === 'caindo' ? 'menos que antes' : ''].filter(Boolean).join(' · ') || <span className="text-ink-faint">—</span> },
+                { key: 'tested', label: 'Nas campanhas', wide: true, text: true, min: '170px', cell: (t: any) => <TestedTag t={t.tested} money={money} /> },
+              ]} />
             </div>
           )}
         </div>
@@ -206,7 +205,7 @@ export function Market({ niche, days }: { niche: string; days: number }) {
         <>
           {m.tiktok_tags?.length > 0 && (
             <div className={`${cls.card} p-4`}>
-              <div className="flex justify-between gap-2 items-start"><h3 className={cls.h2}>Hashtags de saúde em alta no TikTok</h3><span className={`${cls.tag} bg-surface-3 text-ink-subtle`}>EUA · 7 dias · {m.runs.tiktok_tags ? when(m.runs.tiktok_tags.at) : ''}</span></div>
+              <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 items-start"><h3 className={cls.h2}>Hashtags de saúde em alta no TikTok</h3><span className={`${cls.tag} bg-surface-3 text-ink-subtle`}>EUA · 7 dias · {m.runs.tiktok_tags ? when(m.runs.tiktok_tags.at) : ''}</span></div>
               <p className={cls.help}>A lista geral de saúde do TikTok, de todos os assuntos. Seta para cima: subindo na semana.</p>
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {m.tiktok_tags.slice(0, 40).map((t: any) => (
@@ -219,26 +218,26 @@ export function Market({ niche, days }: { niche: string; days: number }) {
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             <SourceCard title="Google Trends" tag="EUA · 3 meses" show={m.trends.length > 0}>
               {m.trends.map((t: any) => (
-                <div key={t.query} className="flex justify-between gap-2"><span className="truncate">{t.query}</span>
+                <div key={t.query} className="flex justify-between gap-2"><span className="min-w-0 break-words">{t.query}</span>
                   <span className={t.change_pct === null ? 'text-ink-faint' : t.change_pct >= 0 ? 'text-pos' : 'text-neg'}>{t.change_pct === null ? '—' : `${t.change_pct >= 0 ? '▲' : '▼'} ${Math.abs(t.change_pct)}%`}</span></div>
               ))}
               {m.trends.some((t: any) => t.rising.length) && <div className="pt-2 text-ink-subtle text-xs">Buscas que mais sobem: {m.trends.flatMap((t: any) => t.rising.slice(0, 3).map((x: any) => `${x.query} (${x.value})`)).slice(0, 8).join(' · ')}</div>}
             </SourceCard>
             <SourceCard title="Vídeos TikTok" tag={`${m.tiktok.videos} vídeos · ${int(m.tiktok.plays)} views`} show={m.tiktok.videos > 0}>
-              <div className="text-ink-subtle text-xs">{m.tiktok.hashtags.slice(0, 6).map((h: any) => `#${h.name}`).join(' ')}</div>
-              {m.tiktok.top.slice(0, 4).map((v: any) => <a key={v.url} href={v.url} target="_blank" rel="noreferrer" className="block truncate hover:text-brand-text">{v.title || '(sem texto)'} <span className="text-ink-subtle">· {int(v.plays)}</span></a>)}
+              <div className="text-ink-subtle text-xs break-words">{m.tiktok.hashtags.slice(0, 6).map((h: any) => `#${h.name}`).join(' ')}</div>
+              {m.tiktok.top.slice(0, 4).map((v: any) => <a key={v.url} href={v.url} target="_blank" rel="noreferrer" className="block line-clamp-2 leading-[1.45] hover:text-brand-text">{v.title || '(sem texto)'} <span className="text-ink-subtle">· {int(v.plays)}</span></a>)}
             </SourceCard>
             <SourceCard title="Reddit" tag={`${m.reddit.posts} posts`} show={m.reddit.posts > 0}>
-              <div className="text-ink-subtle text-xs">{m.reddit.communities.map((c: any) => `r/${c.name} (${c.count})`).join(' · ')}</div>
-              {m.reddit.top.slice(0, 4).map((p: any) => <a key={p.url} href={p.url} target="_blank" rel="noreferrer" className="block truncate hover:text-brand-text">{p.title} <span className="text-ink-subtle">· {p.comments} com.</span></a>)}
+              <div className="text-ink-subtle text-xs break-words">{m.reddit.communities.map((c: any) => `r/${c.name} (${c.count})`).join(' · ')}</div>
+              {m.reddit.top.slice(0, 4).map((p: any) => <a key={p.url} href={p.url} target="_blank" rel="noreferrer" className="block line-clamp-2 leading-[1.45] hover:text-brand-text">{p.title} <span className="text-ink-subtle">· {p.comments} com.</span></a>)}
             </SourceCard>
             <SourceCard title="X (Twitter)" tag={`${m.x.tweets} posts`} show={m.x.tweets > 0}>
-              {m.x.top.slice(0, 4).map((t: any) => <a key={t.url} href={t.url} target="_blank" rel="noreferrer" className="block truncate hover:text-brand-text">{t.title} <span className="text-ink-subtle">· {int(t.likes)} curtidas</span></a>)}
+              {m.x.top.slice(0, 4).map((t: any) => <a key={t.url} href={t.url} target="_blank" rel="noreferrer" className="block line-clamp-2 leading-[1.45] hover:text-brand-text">{t.title} <span className="text-ink-subtle">· {int(t.likes)} curtidas</span></a>)}
             </SourceCard>
             <SourceCard title="Amazon" tag={`${m.amazon.products} produtos`} show={m.amazon.products > 0}>
               <div className="flex justify-between"><span>Preço médio</span><span className="text-ink">{m.amazon.avg_price ? `US$ ${qty(m.amazon.avg_price)}` : '—'}</span></div>
               <div className="flex justify-between"><span>Nota média</span><span className="text-ink">{m.amazon.avg_stars ?? '—'}</span></div>
-              {m.amazon.top.slice(0, 3).map((a: any) => <a key={a.url || a.title} href={a.url || undefined} target="_blank" rel="noreferrer" className="block truncate hover:text-brand-text">{a.title} <span className="text-ink-subtle">· {int(a.reviews)} aval.</span></a>)}
+              {m.amazon.top.slice(0, 3).map((a: any) => <a key={a.url || a.title} href={a.url || undefined} target="_blank" rel="noreferrer" className="block line-clamp-2 leading-[1.45] hover:text-brand-text">{a.title} <span className="text-ink-subtle">· {int(a.reviews)} aval.</span></a>)}
             </SourceCard>
           </div>
         </>
@@ -252,7 +251,7 @@ export function Market({ niche, days }: { niche: string; days: number }) {
 function SourceCard({ title, tag, show, children }: { title: string; tag: string; show: boolean; children: React.ReactNode }) {
   return (
     <div className={`${cls.card} p-4 min-w-0`}>
-      <div className="flex justify-between gap-2 items-start"><h3 className={cls.h2}>{title}</h3><span className={`${cls.tag} bg-surface-3 text-ink-subtle`}>{tag}</span></div>
+      <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 items-start"><h3 className={cls.h2}>{title}</h3><span className={`${cls.tag} bg-surface-3 text-ink-subtle`}>{tag}</span></div>
       <div className="mt-2 space-y-1 text-[13px] text-ink-muted">{show ? children : <span className="text-ink-subtle">Sem coleta.</span>}</div>
     </div>
   );

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Search, Sparkles, Plus } from 'lucide-react';
-import { api, cls, Delta, Empty, ErrorBox, Growth, int, KIND, Kpi, moneyFn, post, qty, Seg, Signals, usd, when } from './ui';
+import { api, cls, DataTable, Delta, Empty, ErrorBox, Growth, int, KIND, Kpi, moneyFn, post, qty, Seg, Signals, SortSelect, usd, when } from './ui';
 import { TermDrawer } from './TermDrawer';
 
 /** Tela 1: o nicho — áreas, números, quadro de decisão, leitura da IA e a tabela de termos. */
@@ -195,57 +195,38 @@ export function Overview({ niche, days, onMeta, openSettings }: Props) {
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <h2 className={cls.h2}>Termos{area ? ` · ${area === 'none' ? 'Sem área' : areaName(area)}` : ''} <span className="text-ink-subtle font-normal text-[13px]">({int(data.total)})</span></h2>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative"><span className="sr-only">Buscar termo</span>
+          <label className="relative w-full sm:w-auto"><span className="sr-only">Buscar termo</span>
             <Search size={14} className="absolute left-2.5 top-2 text-ink-subtle" aria-hidden="true" />
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar termo" className={`${cls.input} pl-7 w-44`} />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar termo" className={`${cls.input} pl-7 w-full sm:w-44`} />
           </label>
           <Seg label="Sinal" value={signal} onChange={setSignal} options={[{ key: '', label: 'Todos' }, { key: 'vende_bem', label: 'Vende bem' }, { key: 'crescendo', label: 'Crescendo' }, { key: 'so_gasto', label: 'Só gasto' }, { key: 'caro', label: 'Caro' }, { key: 'novo', label: 'Novo' }]} />
           <button aria-pressed={families} onClick={() => setFamilies(!families)} className={`${cls.btn} ${cls.secondary}`}>{families ? '✓ ' : ''}Juntar termos parecidos</button>
         </div>
       </div>
-      <div className={`${cls.card} overflow-x-auto`}>
-        <table className="w-full border-collapse">
-          <thead><tr>
-            <th className={cls.th}>Termo</th>
-            <th className={`${cls.th} !text-left`}>Área · tipo</th>
-            <th className={`${cls.th} !text-left`}>Sinal</th>
-            <SortTh k="campaigns" label="Campanhas" sort={sort} setSort={setSort} plain />
-            <SortTh k="clicks" label="Cliques" sort={sort} setSort={setSort} />
-            <SortTh k="cpc" label="CPC médio" sort={sort} setSort={setSort} />
-            <SortTh k="cost" label="Custo" sort={sort} setSort={setSort} />
-            <SortTh k="sales" label="Vendas" sort={sort} setSort={setSort} />
-            <SortTh k="cpa" label="Custo/venda" sort={sort} setSort={setSort} />
-            <th className={cls.th}>Checkouts</th>
-            <SortTh k="growth" label="7d vs ant." sort={sort} setSort={setSort} />
-          </tr></thead>
-          <tbody>
-            {data.rows.map((r: any) => {
-              const tone = r.signals.includes('vende_bem') ? 'text-pos' : r.signals.includes('caro') ? 'text-neg' : '';
-              return (
-                <tr key={r.term} className="hover:bg-surface-2">
-                  <td className={`${cls.td} max-w-[280px]`}>
-                    <button onClick={() => setOpen({ term: r.term, family: families })} className="text-left text-ink hover:text-brand-text truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded">
-                      {r.term}{r.variations ? <span className="text-ink-subtle"> +{r.variations}</span> : null}
-                      {jev[r.term] === 'firme' && <span className="ml-1.5 text-[11px] text-brand-text" title="Jev: padrão firme">● firme</span>}
-                    </button>
-                    {r.translation && <span className="block text-[11px] text-ink-subtle truncate">“{r.translation}”</span>}
-                  </td>
-                  <td className={`${cls.td} !text-left text-ink-muted max-w-[180px]`}><span className="block truncate">{areaName(r.area)}</span><span className="block text-[11px] text-ink-subtle">{KIND[r.kind]}</span></td>
-                  <td className={`${cls.td} !text-left !whitespace-normal min-w-[96px] max-w-[150px]`}><Signals list={r.signals} /></td>
-                  <td className={cls.td}>{r.campaigns}</td>
-                  <td className={cls.td}>{int(r.clicks)}</td>
-                  <td className={cls.td}>{r.clicks ? money(r.cost / r.clicks) : <span className="text-ink-faint">—</span>}</td>
-                  <td className={cls.td}>{money(r.cost)}</td>
-                  <td className={cls.td}>{qty(r.sales)}</td>
-                  <td className={`${cls.td} ${tone}`}>{r.cpa === null ? <span className="text-ink-faint">—</span> : money(r.cpa)}</td>
-                  <td className={cls.td}>{r.checkouts === null ? <span className="text-ink-faint" title="As campanhas deste termo não medem checkout">—</span> : qty(r.checkouts)}</td>
-                  <td className={cls.td}><Growth c7={r.clicks_7} p7={r.clicks_p7} /></td>
-                </tr>
-              );
-            })}
-            {!data.rows.length && <tr><td colSpan={11} className="px-3 py-6 text-center text-[13px] text-ink-subtle">Nenhum termo com estes filtros.</td></tr>}
-          </tbody>
-        </table>
+      <SortSelect value={sort} onChange={setSort} options={SORTS} />
+      <div className={`${cls.card} overflow-hidden`}>
+        <DataTable label="Termos do nicho" rows={data.rows} rowKey={(r: any) => r.term} sort={sort} onSort={setSort} empty="Nenhum termo com estes filtros." cols={[
+          { key: 'term', label: 'Termo · área · sinal', text: true, main: true, min: '260px', cell: (r: any) => (
+            <>
+              <button onClick={() => setOpen({ term: r.term, family: families })} className="text-left text-ink font-medium hover:text-brand-text break-words focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded">
+                {r.term}{r.variations ? <span className="text-ink-subtle font-normal"> +{r.variations}</span> : null}
+                {jev[r.term] === 'firme' && <span className="ml-1.5 text-[11px] font-normal text-brand-text" title="Jev: padrão firme">● firme</span>}
+              </button>
+              {r.translation && <span className="block text-[12px] text-ink-subtle">“{r.translation}”</span>}
+              <span className="block text-[12px] text-ink-subtle mt-0.5">{areaName(r.area)} · {KIND[r.kind]}</span>
+              {r.signals.length > 0 && <span className="block mt-1"><Signals list={r.signals} /></span>}
+            </>
+          ) },
+          { key: 'campaigns', label: 'Campanhas', cell: (r: any) => r.campaigns },
+          { key: 'clicks', label: 'Cliques', sort: 'clicks', cell: (r: any) => int(r.clicks) },
+          { key: 'cpc', label: 'CPC médio', sort: 'cpc', cell: (r: any) => r.clicks ? money(r.cost / r.clicks) : <span className="text-ink-faint">—</span> },
+          { key: 'cost', label: 'Custo', sort: 'cost', cell: (r: any) => money(r.cost) },
+          { key: 'sales', label: 'Vendas', sort: 'sales', cell: (r: any) => qty(r.sales) },
+          { key: 'cpa', label: 'Custo/venda', sort: 'cpa', tone: (r: any) => r.signals.includes('vende_bem') ? 'text-pos' : r.signals.includes('caro') ? 'text-neg' : '',
+            cell: (r: any) => r.cpa === null ? <span className="text-ink-faint">—</span> : money(r.cpa) },
+          { key: 'checkouts', label: 'Checkouts', cell: (r: any) => r.checkouts === null ? <span className="text-ink-faint" title="As campanhas deste termo não medem checkout">—</span> : qty(r.checkouts) },
+          { key: 'growth', label: '7d vs ant.', sort: 'growth', cell: (r: any) => <Growth c7={r.clicks_7} p7={r.clicks_p7} /> },
+        ]} />
       </div>
       {data.total > data.rows.length && <p className={cls.help}>Mostrando {data.rows.length} de {int(data.total)}. Use a busca, os filtros ou a ordem das colunas para achar os outros.</p>}
       <p className={cls.help}>Vendas dos termos: conversões do Google das ações que não são checkout (o clique não informa o termo). Meta de cada termo: a meta de CPA das campanhas em que ele apareceu; sem meta, o custo por venda da campanha.</p>
@@ -264,14 +245,10 @@ function AreaChip({ on, onClick, label, n, title }: { on: boolean; onClick: () =
   );
 }
 
-function SortTh({ k, label, sort, setSort, plain }: { k: string; label: string; sort: string; setSort: (v: string) => void; plain?: boolean }) {
-  if (plain) return <th className={cls.th}>{label}</th>;
-  return (
-    <th className={cls.th} aria-sort={sort === k ? 'descending' : 'none'}>
-      <button onClick={() => setSort(k)} className={`hover:text-ink ${sort === k ? 'text-ink' : ''}`}>{label}{sort === k ? ' ↓' : ''}</button>
-    </th>
-  );
-}
+const SORTS = [
+  { key: 'cost', label: 'Custo' }, { key: 'clicks', label: 'Cliques' }, { key: 'cpc', label: 'CPC médio' },
+  { key: 'sales', label: 'Vendas' }, { key: 'cpa', label: 'Custo por venda' }, { key: 'growth', label: '7 dias vs. anteriores' },
+];
 
 const BOXES = [
   { key: 'escalar', title: 'Escalar', help: 'vende dentro da meta e os cliques sobem', dot: 'bg-pos', text: 'text-pos' },
@@ -302,7 +279,7 @@ function DecisionBoard({ points, money, onPick }: { points: any[]; money: (v: nu
             const shown = more[box.key] ? list.slice(0, 20) : list.slice(0, 6);
             return (
               <section key={box.key} className="rounded-lg border border-line bg-surface-1 p-3 flex flex-col">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className={`w-2 h-2 rounded-full ${box.dot}`} aria-hidden="true" />
                   <h3 className={`text-[13px] font-semibold ${box.text}`}>{box.title}</h3>
                   <span className="ml-auto text-[12px] text-ink-subtle">{list.length} termos · {money(list.reduce((s, p) => s + p.cost, 0))}</span>
@@ -312,7 +289,7 @@ function DecisionBoard({ points, money, onPick }: { points: any[]; money: (v: nu
                 <ul className="space-y-2.5">
                   {shown.map(p => (
                     <li key={p.term}>
-                      <button onClick={() => onPick(p.term)} title={p.term} className="w-full text-left text-[13px] text-ink hover:text-brand-text truncate block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded">
+                      <button onClick={() => onPick(p.term)} title={p.term} className="w-full text-left text-[13px] leading-[1.4] text-ink hover:text-brand-text break-words block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded">
                         {p.term}{p.variations ? <span className="text-ink-subtle"> +{p.variations}</span> : null}
                       </button>
                       <div className="flex items-center gap-2 mt-1">

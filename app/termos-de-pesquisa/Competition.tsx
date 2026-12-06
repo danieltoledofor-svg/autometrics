@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { ExternalLink, Loader2, Search } from 'lucide-react';
-import { cls, ErrorBox, int, post, when } from './ui';
+import { cls, DataTable, ErrorBox, int, post, when } from './ui';
 
 /**
  * Concorrente no Google: os anúncios de pesquisa de um site nos EUA, pela
@@ -37,8 +37,8 @@ export function Competition({ niche, data, onStarted }: { niche: string; data: a
         <h2 className={cls.h2}>Concorrente no Google (Ads Transparency)</h2>
         <p className={cls.help}>Digite o site de um concorrente para ver quantos anúncios de pesquisa ele tem nos EUA, quantos rodaram na última semana e desde quando anuncia. Cerca de US$ {TRANSPARENCY_USD.toFixed(2).replace('.', ',')} por site.</p>
       </div>
-      <form className="flex gap-2 max-w-[520px]" onSubmit={e => { e.preventDefault(); read(site); }}>
-        <input className={`${cls.input} flex-1`} value={site} onChange={e => { setSite(e.target.value); setError(''); }} placeholder="ro.co" aria-label="Site do concorrente" />
+      <form className="flex flex-wrap gap-2 max-w-[520px]" onSubmit={e => { e.preventDefault(); read(site); }}>
+        <input className={`${cls.input} flex-1 min-w-[160px]`} value={site} onChange={e => { setSite(e.target.value); setError(''); }} placeholder="ro.co" aria-label="Site do concorrente" />
         <button type="submit" disabled={!!busy || !data.apify || running} className={`${cls.btn} ${cls.primary}`}>
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} aria-hidden="true" />} Ler anúncios
         </button>
@@ -48,27 +48,21 @@ export function Competition({ niche, data, onStarted }: { niche: string; data: a
       <ErrorBox text={error} />
 
       {list.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-line">
-          <table className="w-full border-collapse">
-            <thead><tr>
-              <th className={cls.th}>Site</th><th className={cls.th}>Anúncios de pesquisa</th><th className={cls.th}>Vistos em 7 dias</th>
-              <th className={cls.th}>Anuncia desde</th><th className={cls.th}>Anúncio mais longo</th><th className={cls.th}>Lido em</th><th className={cls.th} />
-            </tr></thead>
-            <tbody>{list.map((t: any) => (
-              <tr key={t.domain} className="hover:bg-surface-2">
-                <td className={`${cls.td} max-w-[260px]`}><span className="text-ink block truncate">{t.domain}</span><span className="block text-[11px] text-ink-subtle truncate">{t.names?.[0] || ''}</span></td>
-                <td className={cls.td}>{int(t.ads)}{t.ads >= 60 ? '+' : ''}</td>
-                <td className={cls.td}>{int(t.active7)}</td>
-                <td className={cls.td}>{t.first ? t.first.split('-').reverse().join('/') : <span className="text-ink-faint">—</span>}</td>
-                <td className={cls.td}>{t.longest ? `${int(t.longest)} dias` : <span className="text-ink-faint">—</span>}</td>
-                <td className={`${cls.td} text-ink-subtle`}>{when(t.at)}</td>
-                <td className={`${cls.td} whitespace-nowrap`}>
-                  <a href={`https://adstransparency.google.com/?region=US&domain=${encodeURIComponent(t.domain)}`} target="_blank" rel="noreferrer" aria-label={`Abrir ${t.domain} no Ads Transparency`} className={`${cls.btn} ${cls.quiet} h-7 inline-flex`}><ExternalLink size={13} /></a>
-                  <button disabled={!!busy || !data.apify || running} onClick={() => read(t.domain)} className={`${cls.btn} ${cls.secondary} h-7 ml-1`}>Atualizar</button>
-                </td>
-              </tr>
-            ))}</tbody>
-          </table>
+        <div className="rounded-lg border border-line overflow-hidden">
+          <DataTable label="Concorrentes lidos no Ads Transparency" rows={list} rowKey={(t: any) => t.domain} cols={[
+            { key: 'site', label: 'Site', text: true, main: true, min: '180px', cell: (t: any) => <><span className="text-ink">{t.domain}</span>{t.names?.[0] ? <span className="block text-[12px] text-ink-subtle">{t.names[0]}</span> : null}</> },
+            { key: 'ads', label: 'Anúncios de pesquisa', cell: (t: any) => `${int(t.ads)}${t.ads >= 60 ? '+' : ''}` },
+            { key: 'active7', label: 'Vistos em 7 dias', cell: (t: any) => int(t.active7) },
+            { key: 'first', label: 'Anuncia desde', cell: (t: any) => t.first ? t.first.split('-').reverse().join('/') : <span className="text-ink-faint">—</span> },
+            { key: 'longest', label: 'Anúncio mais longo', cell: (t: any) => t.longest ? `${int(t.longest)} dias` : <span className="text-ink-faint">—</span> },
+            { key: 'at', label: 'Lido em', cell: (t: any) => <span className="text-ink-subtle">{when(t.at)}</span> },
+            { key: 'acts', wide: true, label: 'Ações', text: true, cell: (t: any) => (
+              <span className="flex flex-wrap gap-1">
+                <a href={`https://adstransparency.google.com/?region=US&domain=${encodeURIComponent(t.domain)}`} target="_blank" rel="noreferrer" aria-label={`Abrir ${t.domain} no Ads Transparency`} className={`${cls.btn} ${cls.secondary} h-7`}><ExternalLink size={13} aria-hidden="true" /> Abrir</a>
+                <button disabled={!!busy || !data.apify || running} onClick={() => read(t.domain)} className={`${cls.btn} ${cls.secondary} h-7`}>Atualizar</button>
+              </span>
+            ) },
+          ]} />
         </div>
       )}
     </div>

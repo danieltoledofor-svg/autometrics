@@ -66,7 +66,7 @@ export function Plan({ niche, nicheName, currency }: { niche: string; nicheName:
       {plans.length > 1 && (
         <div className="flex flex-wrap gap-1.5 items-center text-[13px]">
           <span className={cls.label}>Planos anteriores:</span>
-          {plans.map(p => <button key={p.id} aria-pressed={plan?.id === p.id} onClick={() => setPlan(p)} className={`rounded-md border px-2 py-0.5 max-w-[260px] truncate ${plan?.id === p.id ? 'bg-surface-3 border-line-strong text-ink' : 'bg-surface-1 border-line text-ink-subtle'}`}>{when(p.created_at)} · {p.input}</button>)}
+          {plans.map(p => <button key={p.id} aria-pressed={plan?.id === p.id} onClick={() => setPlan(p)} className={`rounded-md border px-2 py-0.5 max-w-full sm:max-w-[320px] text-left line-clamp-2 ${plan?.id === p.id ? 'bg-surface-3 border-line-strong text-ink' : 'bg-surface-1 border-line text-ink-subtle'}`}>{when(p.created_at)} · {p.input}</button>)}
         </div>
       )}
 
@@ -115,7 +115,7 @@ function TermTable({ rows, cols, vals, tone }: { rows: any[]; money: (v: number 
     <table className="w-full border-collapse mt-2">
       <thead><tr><th className={cls.th}>Termo</th>{cols.map(c => <th key={c} className={cls.th}>{c}</th>)}</tr></thead>
       <tbody>{rows.map(r => (
-        <tr key={r.term}><td className={`${cls.td} max-w-[180px] truncate text-ink`} title={`${r.term} · ${r.area}`}>{r.term}</td>{vals(r).map((v, i) => <td key={i} className={`${cls.td} ${i === 1 ? tone || 'text-pos' : ''}`}>{v}</td>)}</tr>
+        <tr key={r.term}><td className={`${cls.td} !whitespace-normal !h-auto py-2 break-words text-ink`} title={`${r.term} · ${r.area}`}>{r.term}</td>{vals(r).map((v, i) => <td key={i} className={`${cls.td} ${i === 1 ? tone || 'text-pos' : ''}`}>{v}</td>)}</tr>
       ))}</tbody>
     </table>
   );
