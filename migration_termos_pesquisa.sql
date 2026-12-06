@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS public.term_market_runs (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id       UUID NOT NULL,
   niche_id      UUID NOT NULL REFERENCES public.term_niches(id) ON DELETE CASCADE,
-  source        TEXT NOT NULL,               -- trends | reddit | tiktok | amazon
+  source        TEXT NOT NULL,               -- trends | reddit | x | tiktok | amazon | anuncios | transparencia
   queries       TEXT[] NOT NULL DEFAULT '{}',
   apify_run_id  TEXT,
   status        TEXT NOT NULL DEFAULT 'rodando', -- rodando | pronta | erro

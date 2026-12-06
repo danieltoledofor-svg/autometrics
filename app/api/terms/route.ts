@@ -5,7 +5,7 @@ import { jevEnabled } from '@/lib/ai/jev';
 import { addDays } from '@/lib/analysis/compute';
 import { byArea, classify, listRows, loadAreas, loadBase, mapPoints, summary, suggestAreas, type Base, type PeriodDays, type TermRow } from '@/lib/terms/compute';
 import { campaignsByNiche, forgetCampaigns, loadNiches } from '@/lib/terms/niches';
-import { apifyEnabled, checkRuns, marketSummary, SOURCES, startRun, type Source } from '@/lib/terms/market';
+import { apifyEnabled, checkRuns, competitionSummary, marketSummary, MAX_QUERIES, SOURCES, startRun, type Source } from '@/lib/terms/market';
 import { jevTerms, lastReading, marketCross, nicheReading, testedOf, testPlan, translateMissing, translationsFor } from '@/lib/terms/ai';
 import { familyKey, hasSymbols, norm, words } from '@/lib/terms/text';
 
@@ -142,20 +142,33 @@ export async function GET(request: Request) {
           keywords: [...c.keywords].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k]) => { const [text, match] = k.split('|'); return { text, match }; }),
         })),
         outside: {
-          collected: !!(market.trends.length || market.reddit.posts || market.tiktok.videos || market.amazon.products),
+          collected: !!(market.trends.length || market.reddit.posts || market.tiktok.videos || market.amazon.products || market.x.tweets),
           trends: market.trends.filter(t => has(t.query) || t.rising.some((x: any) => has(x.query))).slice(0, 3),
           reddit: market.reddit.top.filter(p => has(`${p.title} ${p.body}`)).slice(0, 4),
           tiktok: market.tiktok.top.filter(v => has(v.title)).slice(0, 4),
           amazon: market.amazon.top.filter(a => has(a.title)).slice(0, 4),
+          x: market.x.top.filter(t => has(t.title)).slice(0, 4),
+          ads: (await competitionSummary(b.niche.id)).keywords.find(k => norm(k.keyword) === norm(row.term)) || null,
         },
       });
     }
 
     if (view === 'market') {
       await checkRuns({ nicheId: b.niche.id, deadline: Date.now() + 15000 }).catch(() => null);
-      const [market, reading] = await Promise.all([marketSummary(b.niche.id), lastReading(user.id, b.niche.id, 'mercado')]);
+      const [market, reading, comp] = await Promise.all([marketSummary(b.niche.id), lastReading(user.id, b.niche.id, 'mercado'), competitionSummary(b.niche.id)]);
       const topics = (reading?.content?.assuntos || []).map((a: any) => ({ ...a, tested: testedOf(b, a.busca || a.assunto) }));
-      return NextResponse.json({ ...common, market, reading: reading ? { ...reading, content: { ...reading.content, assuntos: topics } } : null, sources: SOURCES });
+      // Nossos números de cada palavra conferida (termo igual, no período da tela).
+      const byTerm = new Map(b.rows.map(r => [norm(r.term), r]));
+      const ours = (k: string) => {
+        const r = byTerm.get(norm(k));
+        return r ? { clicks: r.clicks, cost: Math.round(r.cost * 100) / 100, cpc: r.clicks ? Math.round(r.cost / r.clicks * 100) / 100 : null, sales: r.sales, cpa: r.cpa, signals: r.signals } : null;
+      };
+      const competition = { ...comp, keywords: comp.keywords.map(k => ({ ...k, ours: ours(k.keyword) })) };
+      // Sugestão de palavras para conferir: as de mais clique que venderam, depois as de mais gasto.
+      const sold = [...b.rows].filter(r => r.sales >= 1).sort((x, y) => y.clicks - x.clicks).slice(0, 8);
+      const spent = [...b.rows].filter(r => !sold.includes(r)).sort((x, y) => y.cost - x.cost).slice(0, 15 - sold.length);
+      const adTerms = [...sold, ...spent].map(r => r.term);
+      return NextResponse.json({ ...common, market, competition, ad_terms: adTerms, reading: reading ? { ...reading, content: { ...reading.content, assuntos: topics } } : null, sources: SOURCES });
     }
 
     // overview
@@ -258,7 +271,7 @@ export async function POST(request: Request) {
       }
       case 'market_settings': {
         if (!await own('term_niches', String(body.niche || ''))) return fail('Nicho não encontrado.', 404);
-        const sources = cleanList(body.sources, 4).filter(s => SOURCES.includes(s as Source));
+        const sources = cleanList(body.sources, SOURCES.length).filter(s => SOURCES.includes(s as Source));
         await db.from('term_niches').update({ market_queries: cleanList(body.queries, 6), market_sources: sources, market_auto: !!body.auto }).eq('id', body.niche);
         return NextResponse.json({ ok: true });
       }
@@ -266,7 +279,14 @@ export async function POST(request: Request) {
         const niches = await loadNiches(user.id);
         const n = niches.find(x => x.id === body.niche);
         if (!n) return fail('Nicho não encontrado.', 404);
-        const sources = cleanList(body.sources, 4).filter(s => SOURCES.includes(s as Source)) as Source[];
+        // Concorrência no Google: palavras (anúncios) ou um site (Ads Transparency), uma coleta só.
+        if (body.source === 'anuncios' || body.source === 'transparencia') {
+          const src = body.source as Source;
+          const qs = cleanList(body.queries, MAX_QUERIES[src]);
+          await startRun(user.id, n.id, src, qs);
+          return NextResponse.json({ started: [src], errors: [] });
+        }
+        const sources = cleanList(body.sources, SOURCES.length).filter(s => SOURCES.includes(s as Source)) as Source[];
         const list = sources.length ? sources : (n.market_sources as Source[]);
         const started: string[] = [], errors: string[] = [];
         for (const s of list) {

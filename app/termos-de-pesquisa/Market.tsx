@@ -3,13 +3,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2, Sparkles, RefreshCw } from 'lucide-react';
 import { api, cls, Empty, ErrorBox, int, moneyFn, post, qty, usd, when } from './ui';
+import { Competition } from './Competition';
 
 /** Tela 3: mercado fora do Google (Apify) e o cruzamento com o que já foi testado nas campanhas. */
 
-const SOURCE_PT: Record<string, string> = { trends: 'Google Trends', reddit: 'Reddit', tiktok: 'TikTok', amazon: 'Amazon' };
+const SOURCE_PT: Record<string, string> = { trends: 'Google Trends', reddit: 'Reddit', x: 'X (Twitter)', tiktok: 'TikTok', amazon: 'Amazon', anuncios: 'Quem anuncia no Google', transparencia: 'Ads Transparency' };
 const SOURCE_HELP: Record<string, string> = {
   trends: 'Procura no Google dos EUA nos últimos 3 meses e as buscas que mais sobem',
   reddit: 'Posts do mês mais votados com o assunto',
+  x: 'Posts em inglês com mais curtidas sobre o assunto (mínimo de 50 por busca)',
   tiktok: 'Vídeos sobre o assunto e as hashtags com mais views',
   amazon: 'Produtos que aparecem na busca, com nota e avaliações',
 };
@@ -66,7 +68,7 @@ export function Market({ niche, days }: { niche: string; days: number }) {
   if (data.empty) return <Empty>{data.reason}</Empty>;
   const m = data.market;
   const money = moneyFn(data.currency);
-  const has = m.trends.length || m.reddit.posts || m.tiktok.videos || m.amazon.products;
+  const has = m.trends.length || m.reddit.posts || m.tiktok.videos || m.amazon.products || m.x.tweets;
 
   return (
     <div className="space-y-4">
@@ -97,7 +99,7 @@ export function Market({ niche, days }: { niche: string; days: number }) {
           </button>
         </div>
         <p className={`${cls.help} lg:col-span-3`}>
-          Cada coleta tem teto de US$ 0,30 a US$ 0,40 por fonte. Gasto neste mês: {usd(m.spent_month)}.
+          Cada coleta tem teto de US$ 0,15 a US$ 0,40 por fonte. Gasto neste mês: {usd(m.spent_month)}.
           {Object.entries(m.runs).map(([s, r]: any) => ` · ${SOURCE_PT[s]}: ${when(r.at)}${r.cost ? ` (${usd(r.cost)})` : ''}`).join('')}
         </p>
       </div>
@@ -106,9 +108,12 @@ export function Market({ niche, days }: { niche: string; days: number }) {
       {m.errors.length > 0 && <ErrorBox text={m.errors.map((e: any) => `${SOURCE_PT[e.source]} (${when(e.at)}): ${e.error}`).join(' · ')} />}
       <ErrorBox text={error} />
 
+      <Competition niche={niche} data={data} money={money} onStarted={load} />
+
+      <h2 className={`${cls.h2} pt-2`}>Assuntos fora do Google</h2>
       {!has ? <Empty>Ainda não há coleta neste nicho.</Empty> : (
         <>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             <SourceCard title="Google Trends" tag="EUA · 3 meses" show={m.trends.length > 0}>
               {m.trends.map((t: any) => (
                 <div key={t.query} className="flex justify-between gap-2"><span className="truncate">{t.query}</span>
@@ -119,6 +124,9 @@ export function Market({ niche, days }: { niche: string; days: number }) {
             <SourceCard title="Reddit" tag={`${m.reddit.posts} posts`} show={m.reddit.posts > 0}>
               <div className="text-ink-subtle text-xs">{m.reddit.communities.map((c: any) => `r/${c.name} (${c.count})`).join(' · ')}</div>
               {m.reddit.top.slice(0, 4).map((p: any) => <a key={p.url} href={p.url} target="_blank" rel="noreferrer" className="block truncate hover:text-brand-text">{p.title} <span className="text-ink-subtle">· {p.comments} com.</span></a>)}
+            </SourceCard>
+            <SourceCard title="X (Twitter)" tag={`${m.x.tweets} posts`} show={m.x.tweets > 0}>
+              {m.x.top.slice(0, 4).map((t: any) => <a key={t.url} href={t.url} target="_blank" rel="noreferrer" className="block truncate hover:text-brand-text">{t.title} <span className="text-ink-subtle">· {int(t.likes)} curtidas</span></a>)}
             </SourceCard>
             <SourceCard title="TikTok" tag={`${m.tiktok.videos} vídeos · ${int(m.tiktok.plays)} views`} show={m.tiktok.videos > 0}>
               <div className="text-ink-subtle text-xs">{m.tiktok.hashtags.slice(0, 6).map((h: any) => `#${h.name}`).join(' ')}</div>

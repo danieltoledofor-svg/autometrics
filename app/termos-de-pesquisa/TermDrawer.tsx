@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Loader2, X } from 'lucide-react';
-import { api, cls, ddmm, ErrorBox, Growth, int, KIND, moneyFn, qty, Signals } from './ui';
+import { api, cls, ddmm, ErrorBox, Growth, int, KIND, moneyFn, qty, Signals, when } from './ui';
 
 /** Tela 2: um termo (ou a família dele) — dia a dia, campanhas, palavras-chave e o que se fala fora do Google. */
 
@@ -96,6 +96,11 @@ export function TermDrawer({ niche, days, term, family, onClose, areaName }: { n
 
             <div className={`${cls.card} p-4`}>
               <h3 className={cls.h2}>Fora do Google</h3>
+              {data.outside.ads && (
+                <p className="text-[13px] mt-2">No Google agora: <span className="text-ink font-medium">{data.outside.ads.advertisers} anunciantes</span> nesta busca
+                  {data.outside.ads.ads.length ? <span className="text-ink-subtle"> ({[...new Set(data.outside.ads.ads.map((a: any) => a.domain))].slice(0, 5).join(' · ')})</span> : null}
+                  <span className="text-ink-subtle"> · conferido {when(data.outside.ads.at)}</span></p>
+              )}
               {!data.outside.collected ? (
                 <p className="text-[13px] text-ink-subtle mt-2">Ainda não há coleta do mercado neste nicho. Ela é feita na aba “Mercado (fora do Google)”.</p>
               ) : (
@@ -103,8 +108,9 @@ export function TermDrawer({ niche, days, term, family, onClose, areaName }: { n
                   {data.outside.trends.map((t: any) => <li key={t.query}>Google Trends (EUA, 3 meses): “{t.query}” {t.change_pct === null ? '' : <span className={t.change_pct >= 0 ? 'text-pos' : 'text-neg'}>{t.change_pct >= 0 ? '▲' : '▼'} {Math.abs(t.change_pct)}%</span>}</li>)}
                   {data.outside.reddit.map((p: any) => <li key={p.url}>Reddit r/{p.community}: <a href={p.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{p.title}</a> <span className="text-ink-subtle">({p.comments} comentários)</span></li>)}
                   {data.outside.tiktok.map((v: any) => <li key={v.url}>TikTok: <a href={v.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{v.title.slice(0, 90)}</a> <span className="text-ink-subtle">({int(v.plays)} views)</span></li>)}
+                  {(data.outside.x || []).map((t: any) => <li key={t.url}>X: <a href={t.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{t.title.slice(0, 90)}</a> <span className="text-ink-subtle">({int(t.likes)} curtidas)</span></li>)}
                   {data.outside.amazon.map((a: any) => <li key={a.url}>Amazon: <a href={a.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">{a.title.slice(0, 90)}</a> <span className="text-ink-subtle">({a.stars ?? '—'} estrelas, {int(a.reviews)} avaliações)</span></li>)}
-                  {!data.outside.trends.length && !data.outside.reddit.length && !data.outside.tiktok.length && !data.outside.amazon.length && <li className="text-ink-subtle">A última coleta não trouxe nada com as palavras deste termo.</li>}
+                  {!data.outside.trends.length && !data.outside.reddit.length && !data.outside.tiktok.length && !data.outside.amazon.length && !(data.outside.x || []).length && <li className="text-ink-subtle">A última coleta não trouxe nada com as palavras deste termo.</li>}
                 </ul>
               )}
             </div>

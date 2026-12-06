@@ -1,10 +1,19 @@
 import { supabaseAdmin } from '@/lib/googleAds/server';
 
 /**
- * Mercado fora do Google, pela Apify (apify.com): Google Trends, Reddit, TikTok e Amazon.
+ * Mercado fora do Google, pela Apify (apify.com).
+ *
+ * Assuntos: Google Trends, Reddit, X (Twitter), TikTok e Amazon.
+ * Concorrência no Google:
+ *   anuncios      = a página de resultados do Google (EUA, computador) de cada
+ *                   palavra, com os anúncios pagos: quantos anunciantes há agora;
+ *   transparencia = Central de Transparência de Anúncios do Google, pelo site do
+ *                   anunciante: quantos anúncios de pesquisa e há quanto tempo.
+ *                   (A busca de lá acha anunciante por nome ou site, não pela
+ *                   palavra que a pessoa digita; por isso as duas andam juntas.)
  *
  * Cada fonte é um "ator" da Apify, que roda na conta do dono do Autometrics
- * (APIFY_TOKEN). A coleta começa sem esperar (POST /v2/acts/:id/runs) e fica
+ * (APIFY_TOKEN). A coleta começa sem esperar (POST /v2/actors/:id/runs) e fica
  * "rodando" no banco; o agendador e a tela conferem depois
  * (GET /v2/actor-runs/:id) e, quando termina, baixam o resultado do dataset e
  * guardam já resumido em term_market_items.
@@ -13,13 +22,17 @@ import { supabaseAdmin } from '@/lib/googleAds/server';
  * O custo real (usageTotalUsd) fica gravado na coleta e aparece na tela.
  */
 
-export type Source = 'trends' | 'reddit' | 'tiktok' | 'amazon';
-export const SOURCES: Source[] = ['trends', 'reddit', 'tiktok', 'amazon'];
-export const SOURCE_PT: Record<Source, string> = { trends: 'Google Trends', reddit: 'Reddit', tiktok: 'TikTok', amazon: 'Amazon' };
+export type Source = 'trends' | 'reddit' | 'x' | 'tiktok' | 'amazon' | 'anuncios' | 'transparencia';
+/** Fontes de assunto (as que o nicho escolhe e a coleta semanal roda). */
+export const SOURCES: Source[] = ['trends', 'reddit', 'x', 'tiktok', 'amazon'];
+export const ALL_SOURCES: Source[] = [...SOURCES, 'anuncios', 'transparencia'];
+export const SOURCE_PT: Record<Source, string> = { trends: 'Google Trends', reddit: 'Reddit', x: 'X (Twitter)', tiktok: 'TikTok', amazon: 'Amazon', anuncios: 'Quem anuncia no Google', transparencia: 'Ads Transparency' };
 
 const API = 'https://api.apify.com/v2';
 /** Teto de gasto de cada coleta, em dólar. */
-const MAX_USD: Record<Source, number> = { trends: 0.3, reddit: 0.3, tiktok: 0.4, amazon: 0.4 };
+const MAX_USD: Record<Source, number> = { trends: 0.3, reddit: 0.3, x: 0.15, tiktok: 0.4, amazon: 0.4, anuncios: 0.25, transparencia: 0.1 };
+/** Quantas buscas cada fonte aceita numa coleta. */
+export const MAX_QUERIES: Record<Source, number> = { trends: 5, reddit: 3, x: 3, tiktok: 3, amazon: 3, anuncios: 15, transparencia: 1 };
 
 export const apifyEnabled = () => !!process.env.APIFY_TOKEN;
 
@@ -39,6 +52,24 @@ const SPECS: Record<Source, Spec> = {
   tiktok: {
     actor: 'clockworks~tiktok-scraper', maxItems: 60,
     input: q => ({ searchQueries: q.slice(0, 3), resultsPerPage: 20, searchSection: 'Video' }),
+  },
+  // Tweet Scraper V2: cada busca precisa de pelo menos 50 tweets; US$ 0,40 por mil.
+  x: {
+    actor: 'apidojo~tweet-scraper', maxItems: 150,
+    input: q => ({ searchTerms: q.slice(0, 3), sort: 'Top', tweetLanguage: 'en', maxItems: 150, includeSearchTerms: true }),
+  },
+  // Página de resultados do Google com o adicional de anúncios: ~US$ 0,011 por palavra.
+  anuncios: {
+    actor: 'apify~google-search-scraper', maxItems: 15,
+    input: q => ({
+      queries: q.slice(0, 15).join('\n'), maxPagesPerQuery: 1, focusOnPaidAds: true, countryCode: 'us', searchLanguage: 'en', languageCode: 'en',
+      mobileResults: false, saveHtml: false, saveHtmlToKeyValueStore: false, includeIcons: false, includeUnfilteredResults: false,
+    }),
+  },
+  // Central de Transparência pelo site do anunciante, só anúncios de pesquisa nos EUA: US$ 0,0015 por anúncio.
+  transparencia: {
+    actor: 'solidcode~ads-transparency-scraper', maxItems: 60,
+    input: q => ({ searchQuery: q[0], maxResults: 60, platform: 'google_search', region: 'US' }),
   },
   amazon: {
     actor: 'junglee~amazon-crawler', maxItems: 45,
@@ -72,15 +103,15 @@ function explain(status: number, body: any): string {
 /** Começa a coleta de uma fonte. Devolve o id da coleta no banco. */
 export async function startRun(userId: string, nicheId: string, source: Source, queries: string[]): Promise<string> {
   if (!apifyEnabled()) throw new Error('A Apify ainda não está ligada (falta o APIFY_TOKEN no servidor).');
-  const q = [...new Set(queries.map(x => x.trim()).filter(Boolean))];
-  if (!q.length) throw new Error('Diga o que buscar fora do Google (pelo menos um assunto).');
+  const q = [...new Set(queries.map(x => x.trim()).filter(Boolean))].slice(0, MAX_QUERIES[source]);
+  if (!q.length) throw new Error(source === 'transparencia' ? 'Diga o site do anunciante.' : 'Diga o que buscar (pelo menos uma palavra).');
   const spec = SPECS[source];
   const db = supabaseAdmin();
   const { data: run, error } = await db.from('term_market_runs').insert({ user_id: userId, niche_id: nicheId, source, queries: q, status: 'rodando' }).select('id').single();
   if (error) throw new Error(error.message);
   try {
     const params = new URLSearchParams({ maxItems: String(spec.maxItems), maxTotalChargeUsd: String(MAX_USD[source]), timeout: '600' });
-    const body = await apify(`/acts/${spec.actor}/runs?${params}`, { method: 'POST', body: JSON.stringify(spec.input(q)) });
+    const body = await apify(`/actors/${spec.actor}/runs?${params}`, { method: 'POST', body: JSON.stringify(spec.input(q)) });
     await db.from('term_market_runs').update({ apify_run_id: body?.data?.id || null }).eq('id', run.id);
   } catch (e: any) {
     await db.from('term_market_runs').update({ status: 'erro', error: e.message, finished_at: new Date().toISOString() }).eq('id', run.id);
@@ -93,7 +124,7 @@ export async function startRun(userId: string, nicheId: string, source: Source, 
 export async function checkRuns(opts: { nicheId?: string; deadline?: number } = {}) {
   if (!apifyEnabled()) return { checked: 0 };
   const db = supabaseAdmin();
-  let q = db.from('term_market_runs').select('id, niche_id, source, apify_run_id, started_at').eq('status', 'rodando').order('started_at').limit(20);
+  let q = db.from('term_market_runs').select('id, niche_id, source, queries, apify_run_id, started_at').eq('status', 'rodando').order('started_at').limit(20);
   if (opts.nicheId) q = q.eq('niche_id', opts.nicheId);
   const { data: runs } = await q;
   let checked = 0;
@@ -109,7 +140,7 @@ export async function checkRuns(opts: { nicheId?: string; deadline?: number } = 
       }
       if (run.status !== 'SUCCEEDED') throw new Error(run.status === 'TIMED-OUT' ? 'A coleta passou do tempo na Apify.' : 'A coleta falhou na Apify.');
       const items = await apify(`/datasets/${run.defaultDatasetId}/items?clean=true&format=json&limit=300`);
-      const rows = (Array.isArray(items) ? items : []).map((it: any) => normalize(r.source as Source, it)).filter(Boolean).map((x: any) => ({ ...x, run_id: r.id, niche_id: r.niche_id, source: r.source }));
+      const rows = (Array.isArray(items) ? items : []).map((it: any) => normalize(r.source as Source, it, r.queries || [])).filter(Boolean).map((x: any) => ({ ...x, run_id: r.id, niche_id: r.niche_id, source: r.source }));
       if (rows.length) await db.from('term_market_items').insert(rows);
       await db.from('term_market_runs').update({ status: 'pronta', items: rows.length, cost_usd: Number(run.usageTotalUsd) || null, finished_at: new Date().toISOString() }).eq('id', r.id);
     } catch (e: any) {
@@ -121,11 +152,42 @@ export async function checkRuns(opts: { nicheId?: string; deadline?: number } = 
 
 const num = (v: any) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const cut = (s: any, max: number) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max)}…` : t; };
+/** "https://www.foo.com/x" ou "foo.com › bar" → "foo.com". */
+export const domainOf = (v: any) => {
+  const t = String(v || '').trim().split(/\s|›/)[0];
+  if (!t) return '';
+  try { return new URL(/^https?:/.test(t) ? t : `https://${t}`).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; }
+};
 const iso = (v: any) => { if (!v) return null; const d = typeof v === 'number' ? new Date(v * (v < 1e12 ? 1000 : 1)) : new Date(v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
 
 /** O que importa de cada item, por fonte. */
-function normalize(source: Source, it: any): any | null {
+export function normalize(source: Source, it: any, queries: string[]): any | null {
   if (!it || it.errorCode || it.error) return null;
+  if (source === 'x') {
+    if ((it.type && it.type !== 'tweet') || !it.text) return null;
+    return {
+      query: it.searchTermIndex !== undefined ? queries[it.searchTermIndex] || null : (it.searchTerm || null), title: cut(it.text, 300), url: it.url || null, posted_at: iso(it.createdAt),
+      metrics: { likes: num(it.likeCount), retweets: num(it.retweetCount), replies: num(it.replyCount), views: num(it.viewCount), author: it.author?.userName || null },
+    };
+  }
+  if (source === 'anuncios') {
+    const term = String(it.searchQuery?.term || '').trim();
+    if (!term) return null;
+    const ads = (it.paidResults || []).map((a: any) => ({
+      title: cut(a.title, 120), domain: domainOf(a.url) || domainOf(a.displayedUrl), url: a.url || null, shown: cut(a.displayedUrl, 80), text: cut(a.description, 200), position: num(a.adPosition) || null,
+    })).filter((a: any) => a.domain);
+    return {
+      query: term, title: term, url: null, posted_at: null,
+      metrics: { ads, advertisers: new Set(ads.map((a: any) => a.domain)).size, products: (it.paidProducts || []).length, device: it.searchQuery?.device || 'DESKTOP' },
+    };
+  }
+  if (source === 'transparencia') {
+    if (!it.creativeId) return null;
+    return {
+      query: queries[0] || null, title: cut(it.advertiserName, 120), url: it.adUrl || null, posted_at: iso(it.firstShown),
+      metrics: { advertiser_id: it.advertiserId || null, format: it.adFormat || null, first: it.firstShown || null, last: it.lastShown || null, days: num(it.approxDaysShown) || null },
+    };
+  }
   if (source === 'trends') {
     const series = (it.interestOverTime_timelineData || []).map((p: any) => num(Array.isArray(p.value) ? p.value[0] : p.value));
     const half = Math.floor(series.length / 2);
@@ -160,9 +222,9 @@ function normalize(source: Source, it: any): any | null {
 export async function marketSummary(nicheId: string) {
   const db = supabaseAdmin();
   const { data: runs } = await db.from('term_market_runs').select('id, source, queries, status, error, items, cost_usd, started_at, finished_at')
-    .eq('niche_id', nicheId).order('started_at', { ascending: false }).limit(40);
+    .eq('niche_id', nicheId).order('started_at', { ascending: false }).limit(120);
   const latest: Record<string, any> = {};
-  for (const r of runs || []) if (r.status === 'pronta' && !latest[r.source]) latest[r.source] = r;
+  for (const r of runs || []) if (r.status === 'pronta' && SOURCES.includes(r.source as Source) && !latest[r.source]) latest[r.source] = r;
   const open = (runs || []).filter(r => r.status === 'rodando');
   const errors = (runs || []).filter(r => r.status === 'erro').slice(0, 3);
   const ids = Object.values(latest).map((r: any) => r.id);
@@ -178,6 +240,7 @@ export async function marketSummary(nicheId: string) {
   const tiktok = of('tiktok');
   const tags = new Map<string, number>();
   for (const v of tiktok) for (const h of v.metrics?.hashtags || []) tags.set(h, (tags.get(h) || 0) + num(v.metrics?.plays));
+  const x = of('x');
   const amazon = of('amazon');
   const prices = amazon.map(a => num(a.metrics?.price)).filter(x => x > 0);
   const stars = amazon.map(a => num(a.metrics?.stars)).filter(x => x > 0);
@@ -200,6 +263,11 @@ export async function marketSummary(nicheId: string) {
       hashtags: [...tags].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, plays]) => ({ name, plays })),
       top: [...tiktok].sort((a, b) => num(b.metrics?.plays) - num(a.metrics?.plays)).slice(0, 12)
         .map(v => ({ title: v.title, url: v.url, plays: num(v.metrics?.plays), likes: num(v.metrics?.likes), at: v.posted_at })),
+    },
+    x: {
+      tweets: x.length,
+      top: [...x].sort((a, b) => num(b.metrics?.likes) + num(b.metrics?.retweets) * 2 - num(a.metrics?.likes) - num(a.metrics?.retweets) * 2).slice(0, 12)
+        .map(t => ({ title: t.title, url: t.url, likes: num(t.metrics?.likes), retweets: num(t.metrics?.retweets), replies: num(t.metrics?.replies), author: t.metrics?.author, at: t.posted_at })),
     },
     amazon: {
       products: amazon.length,
@@ -234,4 +302,63 @@ export async function runDueMarket(deadline: number) {
     break;
   }
   return report;
+}
+
+/**
+ * Concorrência no Google: a coleta mais nova de cada palavra (anúncios na
+ * página de resultados) e de cada site (Ads Transparency), dos últimos 60 dias.
+ */
+export async function competitionSummary(nicheId: string) {
+  const db = supabaseAdmin();
+  const since = new Date(Date.now() - 60 * 24 * 3600 * 1000).toISOString();
+  const { data: runs } = await db.from('term_market_runs').select('id, source, queries, finished_at, started_at')
+    .eq('niche_id', nicheId).in('source', ['anuncios', 'transparencia']).eq('status', 'pronta').gte('started_at', since).order('started_at', { ascending: false }).limit(60);
+  const ids = (runs || []).map(r => r.id);
+  const when = new Map((runs || []).map(r => [r.id, r.finished_at || r.started_at]));
+  const { data: items } = ids.length ? await db.from('term_market_items').select('run_id, source, query, title, url, metrics').in('run_id', ids).limit(3000) : { data: [] as any[] };
+  const order = new Map(ids.map((id, i) => [id, i]));
+  const sorted = [...(items || [])].sort((a, b) => (order.get(a.run_id) ?? 0) - (order.get(b.run_id) ?? 0));
+
+  // Palavras: fica a leitura mais nova de cada uma.
+  const keywords = new Map<string, any>();
+  for (const i of sorted) {
+    if (i.source !== 'anuncios') continue;
+    const k = String(i.query || '').toLowerCase().trim();
+    if (!k || keywords.has(k)) continue;
+    keywords.set(k, { keyword: i.query, at: when.get(i.run_id), advertisers: num(i.metrics?.advertisers), products: num(i.metrics?.products), ads: i.metrics?.ads || [] });
+  }
+  // Anunciantes: em quantas palavras aparecem e em que posição.
+  const adv = new Map<string, { domain: string; keywords: string[]; top: number; titles: string[] }>();
+  for (const k of keywords.values()) for (const a of k.ads) {
+    if (!adv.has(a.domain)) adv.set(a.domain, { domain: a.domain, keywords: [], top: 0, titles: [] });
+    const x = adv.get(a.domain)!;
+    if (!x.keywords.includes(k.keyword)) x.keywords.push(k.keyword);
+    if (a.position === 1) x.top++;
+    if (x.titles.length < 3 && a.title && !x.titles.includes(a.title)) x.titles.push(a.title);
+  }
+  // Transparency: o retrato mais novo de cada site.
+  const seenRun = new Map<string, string>();
+  const transp = new Map<string, any>();
+  for (const i of sorted) {
+    if (i.source !== 'transparencia') continue;
+    const d = domainOf(i.query) || String(i.query || '').toLowerCase();
+    if (!d) continue;
+    if (!seenRun.has(d)) seenRun.set(d, i.run_id);
+    if (seenRun.get(d) !== i.run_id) continue;
+    if (!transp.has(d)) transp.set(d, { domain: d, at: when.get(i.run_id), names: new Set<string>(), ads: 0, active7: 0, first: null as string | null, longest: 0 });
+    const t = transp.get(d);
+    t.ads++;
+    if (i.title) t.names.add(i.title);
+    const last = i.metrics?.last ? new Date(i.metrics.last).getTime() : 0;
+    if (last && Date.now() - last < 7 * 24 * 3600 * 1000) t.active7++;
+    if (i.metrics?.first && (!t.first || i.metrics.first < t.first)) t.first = i.metrics.first;
+    t.longest = Math.max(t.longest, num(i.metrics?.days));
+  }
+  const transparency = Object.fromEntries([...transp].map(([d, t]) => [d, { ...t, names: [...t.names].slice(0, 3) }]));
+  return {
+    keywords: [...keywords.values()].sort((a, b) => b.advertisers - a.advertisers),
+    advertisers: [...adv.values()].sort((a, b) => b.keywords.length - a.keywords.length || b.top - a.top).slice(0, 30)
+      .map(a => ({ ...a, transparency: transparency[a.domain] || null })),
+    transparency,
+  };
 }

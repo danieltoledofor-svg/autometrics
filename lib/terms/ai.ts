@@ -3,7 +3,7 @@ import { aiEnabled, askJson } from '@/lib/ai/openrouter';
 import { jevChoose, jevEnabled } from '@/lib/ai/jev';
 import { formatMoney } from '@/lib/analysis/labels';
 import { byArea, KIND_PT, listRows, SIGNAL_PT, summary, suggestAreas, type Base, type TermRow } from './compute';
-import { marketSummary } from './market';
+import { competitionSummary, marketSummary } from './market';
 import { hasSymbols, norm, words } from './text';
 
 /**
@@ -101,8 +101,8 @@ export function testedOf(b: Base, topic: string) {
 
 export async function marketCross(userId: string, b: Base) {
   if (!aiEnabled()) throw new Error('A IA não está ligada neste servidor.');
-  const m = await marketSummary(b.niche.id);
-  if (!m.trends.length && !m.reddit.posts && !m.tiktok.videos && !m.amazon.products) throw new Error('Ainda não há coleta do mercado neste nicho.');
+  const [m, comp] = await Promise.all([marketSummary(b.niche.id), competitionSummary(b.niche.id)]);
+  if (!m.trends.length && !m.reddit.posts && !m.tiktok.videos && !m.amazon.products && !m.x.tweets) throw new Error('Ainda não há coleta do mercado neste nicho.');
   const money = (v: number) => formatMoney(v, b.currency);
   const areas = byArea(b).areas.map(a => `- ${a.name}: ${a.sales} vendas, CPA ${a.cpa ? money(a.cpa) : '—'}, ${a.terms} termos`).join('\n');
   const prompt = [
@@ -110,15 +110,17 @@ export async function marketCross(userId: string, b: Base) {
     m.trends.length ? `GOOGLE TRENDS (EUA, 3 meses):\n${m.trends.map(t => `- "${t.query}": ${t.change_pct === null ? 'sem dado' : `${t.change_pct > 0 ? '+' : ''}${t.change_pct}%`}; buscas que mais sobem: ${t.rising.slice(0, 8).map((x: any) => `"${x.query}" (${x.value})`).join(', ') || '—'}`).join('\n')}` : '',
     m.reddit.posts ? `REDDIT (posts mais comentados do mês):\n${m.reddit.top.map(p => `- [r/${p.community}] ${p.title} (${p.upvotes} votos, ${p.comments} comentários)`).join('\n')}` : '',
     m.tiktok.videos ? `TIKTOK (vídeos mais vistos):\n${m.tiktok.top.map(v => `- ${v.title} (${v.plays} views)`).join('\n')}\nHashtags: ${m.tiktok.hashtags.map(h => `#${h.name}`).join(' ')}` : '',
+    m.x.tweets ? `X / TWITTER (posts com mais curtidas):\n${m.x.top.map(t => `- ${t.title} (${t.likes} curtidas, ${t.retweets} reposts)`).join('\n')}` : '',
+    comp.keywords.length ? `ANUNCIANTES NO GOOGLE AGORA (EUA):\n${comp.keywords.slice(0, 15).map(k => `- "${k.keyword}": ${k.advertisers} anunciantes`).join('\n')}` : '',
     m.amazon.products ? `AMAZON (mais avaliados):\n${m.amazon.top.map(a => `- ${a.title} (${a.stars ?? '—'} estrelas, ${a.reviews} avaliações, ${a.price ?? '—'})`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
   let usage = { model: '', cost: 0 };
   const out = await askJson<{ assuntos: { assunto: string; busca: string; fontes: string[]; forca: number; o_que_dizem: string }[]; dores: string[] }>({
     fn: 'termos', userId, maxTokens: 1800, onUsage: u => { usage = u; },
-    system: `Você cruza o que está em alta fora do Google (Google Trends, Reddit, TikTok, Amazon) com os mecanismos que um afiliado de produtos de saúde já usa nas campanhas.
+    system: `Você cruza o que está em alta fora do Google (Google Trends, Reddit, X, TikTok, Amazon) e quantos anunciantes disputam as palavras no Google com os mecanismos que um afiliado de produtos de saúde já usa nas campanhas.
 
 ${RULES}
-- Liste até 8 assuntos (mecanismo, ingrediente, receita, dor, promessa) que aparecem nas fontes. "busca" é como a pessoa digitaria no Google, em inglês, de 1 a 3 palavras (ex.: "baking soda"). "fontes" só entre: trends, reddit, tiktok, amazon. "forca" de 1 a 5: mais fontes e mais crescimento = mais forte. "o_que_dizem": 1 frase sobre o que as pessoas falam ou procuram.
+- Liste até 8 assuntos (mecanismo, ingrediente, receita, dor, promessa) que aparecem nas fontes. "busca" é como a pessoa digitaria no Google, em inglês, de 1 a 3 palavras (ex.: "baking soda"). "fontes" só entre: trends, reddit, x, tiktok, amazon. Palavra com muitos anunciantes é disputada; diga isso em "o_que_dizem" quando o assunto bater com ela. "forca" de 1 a 5: mais fontes e mais crescimento = mais forte. "o_que_dizem": 1 frase sobre o que as pessoas falam ou procuram.
 - "dores": até 4 frases curtas com as dores ou dúvidas que mais aparecem nas conversas.
 
 Responda só JSON: {"assuntos":[{"assunto":"...","busca":"...","fontes":["trends"],"forca":3,"o_que_dizem":"..."}],"dores":["..."]}`,
@@ -126,7 +128,7 @@ Responda só JSON: {"assuntos":[{"assunto":"...","busca":"...","fontes":["trends
   });
   const content = {
     assuntos: (out.assuntos || []).slice(0, 8).map(a => ({
-      assunto: String(a.assunto || ''), busca: String(a.busca || a.assunto || ''), fontes: (a.fontes || []).filter(f => ['trends', 'reddit', 'tiktok', 'amazon'].includes(f)),
+      assunto: String(a.assunto || ''), busca: String(a.busca || a.assunto || ''), fontes: (a.fontes || []).filter(f => ['trends', 'reddit', 'x', 'tiktok', 'amazon'].includes(f)),
       forca: Math.max(1, Math.min(5, Math.round(Number(a.forca) || 1))), o_que_dizem: String(a.o_que_dizem || ''),
     })),
     dores: (out.dores || []).slice(0, 4).map(String),
