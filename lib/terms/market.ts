@@ -23,18 +23,20 @@ import { isStop, words } from './text';
  * O custo real (usageTotalUsd) fica gravado na coleta e aparece na tela.
  */
 
-export type Source = 'trends' | 'reddit' | 'x' | 'tiktok' | 'amazon' | 'anuncios' | 'transparencia';
+export type Source = 'trends' | 'tiktok_tags' | 'reddit' | 'x' | 'tiktok' | 'amazon' | 'anuncios' | 'transparencia';
 /** Fontes de assunto (as que o nicho escolhe e a coleta semanal roda). */
-export const SOURCES: Source[] = ['trends', 'reddit', 'x', 'tiktok', 'amazon'];
+export const SOURCES: Source[] = ['trends', 'tiktok_tags', 'tiktok', 'reddit', 'x', 'amazon'];
+/** Fontes que não dependem do nicho (servem a todos): a coleta mais nova do usuário vale para qualquer nicho. */
+export const SHARED: Source[] = ['tiktok_tags'];
 export const ALL_SOURCES: Source[] = [...SOURCES, 'anuncios', 'transparencia'];
-export const SOURCE_PT: Record<Source, string> = { trends: 'Google Trends', reddit: 'Reddit', x: 'X (Twitter)', tiktok: 'TikTok', amazon: 'Amazon', anuncios: 'Quem anuncia no Google', transparencia: 'Ads Transparency' };
+export const SOURCE_PT: Record<Source, string> = { trends: 'Google Trends', tiktok_tags: 'TikTok em alta (Saúde)', reddit: 'Reddit', x: 'X (Twitter)', tiktok: 'TikTok', amazon: 'Amazon', anuncios: 'Quem anuncia no Google', transparencia: 'Ads Transparency' };
 
 const API = 'https://api.apify.com/v2';
 /** Teto de gasto de cada coleta, em dólar. */
-const MAX_USD: Record<Source, number> = { trends: 0.3, reddit: 0.3, x: 0.15, tiktok: 0.4, amazon: 0.4, anuncios: 0.5, transparencia: 0.1 };
+const MAX_USD: Record<Source, number> = { trends: 0.3, tiktok_tags: 0.3, reddit: 0.3, x: 0.15, tiktok: 0.4, amazon: 0.4, anuncios: 0.5, transparencia: 0.1 };
 // (O coletor do Google não aceita teto abaixo de US$ 0,50; o gasto real fica em ~US$ 0,011 por palavra.)
 /** Quantas buscas cada fonte aceita numa coleta. */
-export const MAX_QUERIES: Record<Source, number> = { trends: 5, reddit: 3, x: 3, tiktok: 3, amazon: 3, anuncios: 15, transparencia: 1 };
+export const MAX_QUERIES: Record<Source, number> = { trends: 5, tiktok_tags: 1, reddit: 3, x: 3, tiktok: 3, amazon: 3, anuncios: 15, transparencia: 1 };
 
 export const apifyEnabled = () => !!process.env.APIFY_TOKEN;
 
@@ -52,9 +54,15 @@ const SPECS: Record<Source, Spec> = {
       includeComments: false, includeNsfw: false, deduplicatePosts: true,
     }),
   },
+  // Hashtags em alta na área de Saúde do TikTok (Creative Center), EUA, 7 dias: ~US$ 0,18 por coleta.
+  tiktok_tags: {
+    actor: 'data_xplorer~tiktok-trends', maxItems: 100,
+    input: () => ({ trendType: 'hashtags', countryCode: 'US', hashtagPeriod: '7', industryId: '29000000000', maxItems: 100 }),
+  },
+  // Vídeos do último mês sobre o assunto: ~US$ 0,005 por vídeo.
   tiktok: {
-    actor: 'clockworks~tiktok-scraper', maxItems: 60,
-    input: q => ({ searchQueries: q.slice(0, 3), resultsPerPage: 20, searchSection: 'Video' }),
+    actor: 'clockworks~tiktok-scraper', maxItems: 45,
+    input: q => ({ searchQueries: q.slice(0, 3), resultsPerPage: 15, searchSection: '/video', videoSearchDateFilter: 'PAST_MONTH' }),
   },
   // Tweet Scraper V2: cada busca precisa de pelo menos 50 tweets; US$ 0,40 por mil.
   x: {
@@ -106,15 +114,24 @@ function explain(status: number, body: any): string {
 /** Começa a coleta de uma fonte. Devolve o id da coleta no banco. */
 export async function startRun(userId: string, nicheId: string, source: Source, queries: string[]): Promise<string> {
   if (!apifyEnabled()) throw new Error('A Apify ainda não está ligada (falta o APIFY_TOKEN no servidor).');
-  const q = [...new Set(queries.map(x => x.trim()).filter(Boolean))].slice(0, MAX_QUERIES[source]);
+  const q = source === 'tiktok_tags' ? ['saude'] : [...new Set(queries.map(x => x.trim()).filter(Boolean))].slice(0, MAX_QUERIES[source]);
   if (!q.length) throw new Error(source === 'transparencia' ? 'Diga o site do anunciante.' : 'Diga o que buscar (pelo menos uma palavra).');
   const spec = SPECS[source];
   const db = supabaseAdmin();
   const { data: run, error } = await db.from('term_market_runs').insert({ user_id: userId, niche_id: nicheId, source, queries: q, status: 'rodando' }).select('id').single();
   if (error) throw new Error(error.message);
   try {
-    const params = new URLSearchParams({ maxItems: String(spec.maxItems), maxTotalChargeUsd: String(MAX_USD[source]), timeout: '600' });
-    const body = await apify(`/actors/${spec.actor}/runs?${params}`, { method: 'POST', body: JSON.stringify(spec.input(q)) });
+    const call = (max: number) => {
+      const params = new URLSearchParams({ maxItems: String(spec.maxItems), maxTotalChargeUsd: String(max), timeout: '600' });
+      return apify(`/actors/${spec.actor}/runs?${params}`, { method: 'POST', body: JSON.stringify(spec.input(q)) });
+    };
+    // Alguns coletores não aceitam teto abaixo de um mínimo (ex.: US$ 0,50): sobe para o mínimo pedido.
+    // O gasto real continua o dos itens coletados (maxItems segura a quantidade).
+    const body = await call(MAX_USD[source]).catch(async (e: Error) => {
+      const min = /minimum of \$([\d.]+)/.exec(e.message);
+      if (!min || Number(min[1]) > 1) throw e;
+      return call(Number(min[1]));
+    });
     await db.from('term_market_runs').update({ apify_run_id: body?.data?.id || null }).eq('id', run.id);
   } catch (e: any) {
     await db.from('term_market_runs').update({ status: 'erro', error: e.message, finished_at: new Date().toISOString() }).eq('id', run.id);
@@ -154,7 +171,9 @@ export async function checkRuns(opts: { nicheId?: string; deadline?: number } = 
 }
 
 const num = (v: any) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
-const cut = (s: any, max: number) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max)}…` : t; };
+/** Alguns atores devolvem emoji como texto escapado ("\\ud83d\\udd0d"); volta a ser o caractere. */
+export const unescapeText = (s: any) => String(s || '').replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const cut = (s: any, max: number) => { const t = unescapeText(s).replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max)}…` : t; };
 /** O texto fala de alguma das buscas? Pelo menos 2 palavras dela (ou todas, se tiver menos). */
 function about(text: string, queries: string[]) {
   const t = ` ${words(text).join(' ')} `;
@@ -176,6 +195,14 @@ const iso = (v: any) => { if (!v) return null; const d = typeof v === 'number' ?
 /** O que importa de cada item, por fonte. */
 export function normalize(source: Source, it: any, queries: string[]): any | null {
   if (!it || it.errorCode || it.error) return null;
+  if (source === 'tiktok_tags') {
+    const tag = String(it.Hashtag || '').replace(/^#/, '').toLowerCase();
+    if (!tag) return null;
+    return {
+      query: null, title: tag, url: it['TikTok URL'] || null, posted_at: null,
+      metrics: { rank: num(it.Rank), posts: num(it.Posts), views: num(it['Video Views']), direction: it['Trend Direction'] || null, series: (it['Trend Data'] || []).map((p: any) => Math.round(num(p.value))) },
+    };
+  }
   if (source === 'x') {
     if ((it.type && it.type !== 'tweet') || !it.text) return null;
     return {
@@ -217,7 +244,7 @@ export function normalize(source: Source, it: any, queries: string[]): any | nul
     // A busca do Reddit devolve muito post solto ("baking" → receitas de bolo): fica só o que fala do assunto.
     if (!about(`${it.title} ${it.selfText || ''}`, queries)) return null;
     return {
-      query: null, title: cut(it.title, 300), url: it.url || (it.permalink ? `https://www.reddit.com${it.permalink}` : null), posted_at: iso(it.createdAt),
+      query: queries.find(q => about(`${it.title} ${it.selfText || ''}`, [q])) || null, title: cut(it.title, 300), url: it.url || (it.permalink ? `https://www.reddit.com${it.permalink}` : null), posted_at: iso(it.createdAt),
       metrics: { community: it.subreddit || null, upvotes: num(it.score), comments: num(it.numComments), body: cut(it.selfText, 400) },
     };
   }
@@ -240,11 +267,22 @@ export async function marketSummary(nicheId: string) {
     .eq('niche_id', nicheId).order('started_at', { ascending: false }).limit(120);
   const latest: Record<string, any> = {};
   for (const r of runs || []) if (r.status === 'pronta' && SOURCES.includes(r.source as Source) && !latest[r.source]) latest[r.source] = r;
+  // Fontes que servem a todos os nichos: vale a coleta mais nova do usuário, de qualquer nicho.
+  const missing = SHARED.filter(x => !latest[x]);
+  if (missing.length) {
+    const { data: n } = await db.from('term_niches').select('user_id').eq('id', nicheId).single();
+    if (n) for (const src of missing) {
+      const { data: r } = await db.from('term_market_runs').select('id, source, queries, status, error, items, cost_usd, started_at, finished_at')
+        .eq('user_id', n.user_id).eq('source', src).eq('status', 'pronta').order('started_at', { ascending: false }).limit(1);
+      if (r?.[0]) latest[src] = r[0];
+    }
+  }
   const open = (runs || []).filter(r => r.status === 'rodando');
-  const errors = (runs || []).filter(r => r.status === 'erro').slice(0, 3);
+  // Só o erro que ainda vale: uma coleta da mesma fonte que deu certo depois apaga o aviso.
+  const errors = (runs || []).filter(r => r.status === 'erro' && !(runs || []).some(o => o.source === r.source && o.status === 'pronta' && o.started_at > r.started_at)).slice(0, 3);
   const ids = Object.values(latest).map((r: any) => r.id);
   const { data: items } = ids.length ? await db.from('term_market_items').select('run_id, source, query, title, url, metrics, posted_at').in('run_id', ids).limit(1200) : { data: [] as any[] };
-  const of = (s: Source) => (items || []).filter(i => i.source === s);
+  const of = (s: Source) => (items || []).filter(i => i.source === s).map(i => ({ ...i, title: unescapeText(i.title) }));
   const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
   const spentMonth = (runs || []).filter(r => r.started_at >= month.toISOString()).reduce((s, r) => s + num(r.cost_usd), 0);
 
@@ -279,6 +317,8 @@ export async function marketSummary(nicheId: string) {
       top: [...tiktok].sort((a, b) => num(b.metrics?.plays) - num(a.metrics?.plays)).slice(0, 12)
         .map(v => ({ title: v.title, url: v.url, plays: num(v.metrics?.plays), likes: num(v.metrics?.likes), at: v.posted_at })),
     },
+    tiktok_tags: of('tiktok_tags').sort((a, b) => num(a.metrics?.rank) - num(b.metrics?.rank))
+      .map(t => ({ tag: t.title, url: t.url, rank: num(t.metrics?.rank), views: num(t.metrics?.views), posts: num(t.metrics?.posts), direction: t.metrics?.direction || null, series: t.metrics?.series || [] })),
     x: {
       tweets: x.length,
       top: [...x].sort((a, b) => num(b.metrics?.likes) + num(b.metrics?.retweets) * 2 - num(a.metrics?.likes) - num(a.metrics?.retweets) * 2).slice(0, 12)
@@ -310,6 +350,9 @@ export async function runDueMarket(deadline: number) {
     if (!n.market_queries?.length || Date.now() > deadline) continue;
     const { data: recent } = await db.from('term_market_runs').select('source').eq('niche_id', n.id).gte('started_at', weekAgo);
     const done = new Set((recent || []).map(r => r.source));
+    // Hashtags em alta servem a todos os nichos: uma coleta por semana por usuário.
+    const { data: shared } = await db.from('term_market_runs').select('source').eq('user_id', n.user_id).in('source', SHARED).gte('started_at', weekAgo);
+    for (const r of shared || []) done.add(r.source);
     const next = (n.market_sources || []).find((s: string) => SOURCES.includes(s as Source) && !done.has(s));
     if (!next) continue;
     try { await startRun(n.user_id, n.id, next as Source, n.market_queries); report.started.push(`${n.id}:${next}`); }
