@@ -173,7 +173,7 @@ export async function GET(request: Request) {
       ...common,
       areas: areaStats.areas, none: areaStats.none,
       summary: summary(b, scoped.rows),
-      map: mapPoints(b, listRows(scoped, { families: f.families, sort: 'cost', limit: 45 }).rows),
+      map: mapPoints(b, listRows(scoped, { families: f.families, sort: 'cost', limit: 160 }).rows),
       rows: list.rows, total: list.total, untranslated,
       suggestions: suggestAreas(b, 6),
       reading,

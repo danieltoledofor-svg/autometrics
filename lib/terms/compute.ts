@@ -261,7 +261,7 @@ export function listRows(b: Base, f: ListFilter): { rows: TermRow[]; total: numb
     if (f.signal) rows = rows.filter(r => r.signals.includes(f.signal as Signal) || r.variations);
   }
   const sort = f.sort || 'cost';
-  const key = (r: TermRow) => sort === 'sales' ? r.sales * 1e6 + r.cost : sort === 'clicks' ? r.clicks : sort === 'growth' ? (r.clicks_7 - r.clicks_p7) : sort === 'cpa' ? -(r.cpa ?? 1e9) : r.cost;
+  const key = (r: TermRow) => sort === 'sales' ? r.sales * 1e6 + r.cost : sort === 'clicks' ? r.clicks : sort === 'growth' ? (r.clicks_7 - r.clicks_p7) : sort === 'cpa' ? -(r.cpa ?? 1e9) : sort === 'cpc' ? (r.clicks >= 5 ? 1e6 + r.cost / r.clicks : r.clicks ? r.cost / r.clicks : 0) : r.cost;
   rows.sort((a, c) => key(c) - key(a));
   return { rows: rows.slice(0, f.limit || 200), total: rows.length };
 }
@@ -326,12 +326,24 @@ export function byArea(b: Base) {
   return { areas: out, none: summary(b, none) };
 }
 
-/** Pontos do mapa: os termos (ou famílias) com mais gasto. x = custo/venda ÷ meta; y = cliques 7d contra 7 anteriores. */
+/**
+ * Quadro de decisão: os termos (ou famílias) com mais gasto, cada um num quadro.
+ *   escalar  = vende dentro da meta e os cliques sobem;
+ *   manter   = vende dentro da meta, cliques parados ou caindo;
+ *   observar = acima da meta (ou sem venda) e os cliques sobem;
+ *   cortar   = acima da meta (ou sem venda) e os cliques param ou caem.
+ * ratio = custo por venda ÷ meta (sem venda: gasto ÷ meta).
+ */
 export function mapPoints(b: Base, rows: TermRow[]) {
-  return rows.filter(r => r.target && (r.cost > 0)).slice(0, 45).map(r => {
-    const x = r.sales >= 1 ? r.cpa! / r.target! : Math.max(1.05, r.cost / r.target! + 1);
-    const y = Math.log2((r.clicks_7 + 1) / (r.clicks_p7 + 1));
-    return { term: r.term, x: r2(Math.min(x, 3)), y: r2(Math.max(-2, Math.min(2, y))), clicks: r.clicks, sales: r.sales, signals: r.signals };
+  return rows.filter(r => r.target && r.cost > 0).slice(0, 160).map(r => {
+    const ratio = r.sales >= 1 ? r.cpa! / r.target! : r.cost / r.target!;
+    const within = r.sales >= 1 && ratio <= 1;
+    const up = r.clicks_7 > r.clicks_p7;
+    const box = within ? (up ? 'escalar' : 'manter') : (up ? 'observar' : 'cortar');
+    return {
+      term: r.term, box, ratio: r2(ratio), clicks: r.clicks, cost: r2(r.cost), sales: r.sales, cpa: r.cpa, target: r.target,
+      cpc: r.clicks ? r2(r.cost / r.clicks) : null, clicks_7: r.clicks_7, clicks_p7: r.clicks_p7, signals: r.signals, variations: r.variations || 0,
+    };
   });
 }
 

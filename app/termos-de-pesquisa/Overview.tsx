@@ -5,7 +5,7 @@ import { Loader2, Search, Sparkles, Plus } from 'lucide-react';
 import { api, cls, Delta, Empty, ErrorBox, Growth, int, KIND, Kpi, moneyFn, post, qty, Seg, Signals, usd, when } from './ui';
 import { TermDrawer } from './TermDrawer';
 
-/** Tela 1: o nicho — áreas, números, mapa de leitura, leitura da IA e a tabela de termos. */
+/** Tela 1: o nicho — áreas, números, quadro de decisão, leitura da IA e a tabela de termos. */
 
 type Props = { niche: string; days: number; onMeta: (m: any) => void; openSettings: () => void };
 
@@ -148,11 +148,8 @@ export function Overview({ niche, days, onMeta, openSettings }: Props) {
         <Kpi label="Só gasto" value={int(s.waste)} sub={`${money(s.waste_cost)} sem venda`} />
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[1.55fr_1fr]">
-        <div className={`${cls.card} p-4`}>
-          <div className="flex flex-wrap justify-between gap-2"><h2 className={cls.h2}>Mapa de leitura</h2><span className={cls.help}>bolha = cliques · clique numa bolha para abrir o termo</span></div>
-          <ReadingMap points={data.map} onPick={t => setOpen({ term: t, family: families })} />
-        </div>
+      <div className="grid gap-3">
+        <DecisionBoard points={data.map} money={money} onPick={t => setOpen({ term: t, family: families })} />
         <div className={`${cls.card} p-4 flex flex-col`}>
           <div className="flex flex-wrap justify-between gap-2 items-start">
             <h2 className={cls.h2}>Leitura da IA{area ? ` · ${area === 'none' ? 'Sem área' : areaName(area)}` : ''}</h2>
@@ -161,7 +158,7 @@ export function Overview({ niche, days, onMeta, openSettings }: Props) {
           {reading ? (
             <>
               <div className={`${cls.help} mt-0.5`}>Feita em {when(reading.created_at)} · {reading.period === 'd7' ? '7' : reading.period === 'd90' ? '90' : '30'} dias</div>
-              <ul className="mt-3 space-y-2.5">
+              <ul className="mt-3 grid gap-x-6 gap-y-2.5 lg:grid-cols-2">
                 {(reading.content?.pontos || []).map((p: any, i: number) => (
                   <li key={i} className="text-[13px] pl-3.5 relative before:absolute before:left-0 before:top-[7px] before:w-1.5 before:h-1.5 before:rounded-sm before:bg-line-strong">
                     <span className="text-ink font-medium">{p.titulo}.</span> {p.texto}
@@ -214,6 +211,7 @@ export function Overview({ niche, days, onMeta, openSettings }: Props) {
             <th className={`${cls.th} !text-left`}>Sinal</th>
             <SortTh k="campaigns" label="Campanhas" sort={sort} setSort={setSort} plain />
             <SortTh k="clicks" label="Cliques" sort={sort} setSort={setSort} />
+            <SortTh k="cpc" label="CPC médio" sort={sort} setSort={setSort} />
             <SortTh k="cost" label="Custo" sort={sort} setSort={setSort} />
             <SortTh k="sales" label="Vendas" sort={sort} setSort={setSort} />
             <SortTh k="cpa" label="Custo/venda" sort={sort} setSort={setSort} />
@@ -236,6 +234,7 @@ export function Overview({ niche, days, onMeta, openSettings }: Props) {
                   <td className={`${cls.td} !text-left !whitespace-normal min-w-[96px] max-w-[150px]`}><Signals list={r.signals} /></td>
                   <td className={cls.td}>{r.campaigns}</td>
                   <td className={cls.td}>{int(r.clicks)}</td>
+                  <td className={cls.td}>{r.clicks ? money(r.cost / r.clicks) : <span className="text-ink-faint">—</span>}</td>
                   <td className={cls.td}>{money(r.cost)}</td>
                   <td className={cls.td}>{qty(r.sales)}</td>
                   <td className={`${cls.td} ${tone}`}>{r.cpa === null ? <span className="text-ink-faint">—</span> : money(r.cpa)}</td>
@@ -244,7 +243,7 @@ export function Overview({ niche, days, onMeta, openSettings }: Props) {
                 </tr>
               );
             })}
-            {!data.rows.length && <tr><td colSpan={10} className="px-3 py-6 text-center text-[13px] text-ink-subtle">Nenhum termo com estes filtros.</td></tr>}
+            {!data.rows.length && <tr><td colSpan={11} className="px-3 py-6 text-center text-[13px] text-ink-subtle">Nenhum termo com estes filtros.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -274,54 +273,72 @@ function SortTh({ k, label, sort, setSort, plain }: { k: string; label: string; 
   );
 }
 
-/** Mapa: custo por venda ÷ meta (x) contra cliques dos últimos 7 dias ÷ 7 anteriores (y). */
-function ReadingMap({ points, onPick }: { points: any[]; onPick: (term: string) => void }) {
-  const W = 760, H = 320, L = 40, R = 10, T = 10, B = 30;
-  const xs = (x: number) => L + (Math.min(x, 3) / 3) * (W - L - R) * 1 + 0;
-  const mid = xs(1);
-  const ys = (y: number) => T + (1 - (y + 2) / 4) * (H - T - B);
+const BOXES = [
+  { key: 'escalar', title: 'Escalar', help: 'vende dentro da meta e os cliques sobem', dot: 'bg-pos', text: 'text-pos' },
+  { key: 'manter', title: 'Manter', help: 'vende dentro da meta, cliques parados ou caindo', dot: 'bg-chart-1', text: 'text-ink' },
+  { key: 'observar', title: 'Observar', help: 'acima da meta ou sem venda, mas os cliques sobem', dot: 'bg-warn', text: 'text-warn' },
+  { key: 'cortar', title: 'Cortar', help: 'acima da meta ou sem venda, e os cliques não sobem', dot: 'bg-neg', text: 'text-neg' },
+] as const;
+
+/** Quadro de decisão: os termos com mais gasto separados em 4 listas, cada termo numa linha legível. */
+function DecisionBoard({ points, money, onPick }: { points: any[]; money: (v: number | null) => string; onPick: (term: string) => void }) {
+  const [order, setOrder] = useState<'clicks' | 'growth' | 'cost'>('clicks');
+  const [more, setMore] = useState<Record<string, boolean>>({});
   const maxClicks = Math.max(1, ...points.map(p => p.clicks));
-  const color = (p: any) => (p.signals.includes('so_gasto') || p.signals.includes('caro') ? 'rgb(var(--am-neg) / 0.45)' : p.signals.includes('vende_bem') ? 'rgb(var(--am-chart-1) / 0.6)' : 'rgb(var(--am-chart-2) / 0.5)');
-  const [hover, setHover] = useState<any>(null);
-  if (!points.length) return <p className="text-[13px] text-ink-subtle mt-3">Sem termos com gasto suficiente para o mapa.</p>;
-  const labeled = new Set([...points].sort((a, b) => b.clicks - a.clicks).slice(0, 10).map(p => p.term));
+  const key = (p: any) => order === 'clicks' ? p.clicks : order === 'cost' ? p.cost : (p.clicks_7 - p.clicks_p7);
   return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto mt-2" role="img" aria-label="Mapa de leitura dos termos">
-        <rect x={L} y={T} width={mid - L} height={ys(0) - T} fill="rgb(var(--am-pos) / 0.06)" />
-        <rect x={mid} y={T} width={W - R - mid} height={ys(0) - T} fill="rgb(var(--am-warn) / 0.05)" />
-        <rect x={mid} y={ys(0)} width={W - R - mid} height={H - B - ys(0)} fill="rgb(var(--am-neg) / 0.05)" />
-        <line x1={mid} y1={T} x2={mid} y2={H - B} stroke="rgb(var(--am-line-strong))" strokeDasharray="3 3" />
-        <line x1={L} y1={ys(0)} x2={W - R} y2={ys(0)} stroke="rgb(var(--am-line-strong))" strokeDasharray="3 3" />
-        <g fontSize="12" fontWeight="500">
-          <text x={L + 8} y={T + 16} fill="rgb(var(--am-pos))">Escalar — vende barato e cresce</text>
-          <text x={W - R - 8} y={T + 16} textAnchor="end" fill="rgb(var(--am-warn))">Observar — cresce, ainda caro</text>
-          <text x={L + 8} y={H - B - 8} fill="rgb(var(--am-ink-subtle))">Manter — vende, estável ou caindo</text>
-          <text x={W - R - 8} y={H - B - 8} textAnchor="end" fill="rgb(var(--am-neg))">Cortar — caro ou só gasto, caindo</text>
-        </g>
-        <g fontSize="11" fill="rgb(var(--am-ink-subtle))">
-          <text x={(L + W) / 2} y={H - 8} textAnchor="middle">Custo por venda ÷ meta de CPA → (linha = meta; sem venda fica à direita)</text>
-          <text x={14} y={(T + H - B) / 2} transform={`rotate(-90 14 ${(T + H - B) / 2})`} textAnchor="middle">Cliques 7 dias vs. 7 anteriores →</text>
-        </g>
-        {points.map(p => {
-          const r = 4 + Math.sqrt(p.clicks / maxClicks) * 18;
-          const cx = xs(p.x), cy = ys(p.y);
-          return (
-            <g key={p.term} className="cursor-pointer" onClick={() => onPick(p.term)} onMouseEnter={() => setHover({ ...p, cx, cy })} onMouseLeave={() => setHover(null)}>
-              <circle cx={cx} cy={cy} r={r} fill={color(p)} stroke="rgb(var(--am-ink) / 0.25)" />
-              {labeled.has(p.term) && <text x={cx + r + 3} y={cy + 4} fontSize="11" fill="rgb(var(--am-ink-muted))">{p.term.length > 30 ? `${p.term.slice(0, 30)}…` : p.term}</text>}
-            </g>
-          );
-        })}
-      </svg>
-      {hover && (
-        <div className="absolute pointer-events-none bg-surface-1 border border-line-strong rounded-lg px-2.5 py-1.5 text-xs text-ink-muted"
-          style={{ left: `${(hover.cx / W) * 100}%`, top: `${(hover.cy / H) * 100}%`, transform: 'translate(-50%, -120%)' }}>
-          <div className="text-ink font-medium">{hover.term}</div>
-          {int(hover.clicks)} cliques · {qty(hover.sales)} vendas
+    <div className={`${cls.card} p-4`}>
+      <div className="flex flex-wrap justify-between items-start gap-2">
+        <div>
+          <h2 className={cls.h2}>Quadro de decisão</h2>
+          <p className={cls.help}>Os {points.length} termos com mais gasto, pela meta de CPA de cada campanha e pelos cliques dos últimos 7 dias contra os 7 anteriores. Clique no termo para abrir.</p>
+        </div>
+        <Seg label="Ordenar o quadro" value={order} onChange={v => setOrder(v as any)} options={[{ key: 'clicks', label: 'Mais cliques' }, { key: 'growth', label: 'Subindo mais' }, { key: 'cost', label: 'Mais gasto' }]} />
+      </div>
+      {!points.length ? <p className="text-[13px] text-ink-subtle mt-3">Sem termos com gasto suficiente.</p> : (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4 mt-3">
+          {BOXES.map(box => {
+            const list = points.filter(p => p.box === box.key).sort((a, b) => key(b) - key(a));
+            const shown = more[box.key] ? list.slice(0, 20) : list.slice(0, 6);
+            return (
+              <section key={box.key} className="rounded-lg border border-line bg-surface-1 p-3 flex flex-col">
+                <div className="flex items-center gap-2">
+                  <span className={`w-2 h-2 rounded-full ${box.dot}`} aria-hidden="true" />
+                  <h3 className={`text-[13px] font-semibold ${box.text}`}>{box.title}</h3>
+                  <span className="ml-auto text-[12px] text-ink-subtle">{list.length} termos · {money(list.reduce((s, p) => s + p.cost, 0))}</span>
+                </div>
+                <p className="text-[11px] text-ink-subtle mt-0.5 mb-2">{box.help}</p>
+                {!list.length && <p className="text-[12px] text-ink-faint py-2">Nenhum termo aqui.</p>}
+                <ul className="space-y-2.5">
+                  {shown.map(p => (
+                    <li key={p.term}>
+                      <button onClick={() => onPick(p.term)} title={p.term} className="w-full text-left text-[13px] text-ink hover:text-brand-text truncate block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded">
+                        {p.term}{p.variations ? <span className="text-ink-subtle"> +{p.variations}</span> : null}
+                      </button>
+                      <div className="flex items-center gap-2 mt-1">
+                        <div className="flex-1 h-1.5 rounded-full bg-surface-3 overflow-hidden" aria-hidden="true">
+                          <div className={`h-full rounded-full ${box.dot} opacity-70`} style={{ width: `${Math.max(3, Math.sqrt(p.clicks / maxClicks) * 100)}%` }} />
+                        </div>
+                        <span className="text-[11px] tabular-nums text-ink-muted whitespace-nowrap">{int(p.clicks)} cliques</span>
+                      </div>
+                      <div className="flex flex-wrap gap-x-2 text-[11px] tabular-nums text-ink-subtle mt-0.5">
+                        <span>CPC {money(p.cpc)}</span>
+                        <span>{p.sales >= 1 ? `${money(p.cpa)}/venda (${p.ratio.toFixed(1).replace('.', ',')}× meta)` : `sem venda · ${money(p.cost)}`}</span>
+                        <Growth c7={p.clicks_7} p7={p.clicks_p7} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {list.length > 6 && (
+                  <button onClick={() => setMore(m => ({ ...m, [box.key]: !m[box.key] }))} className="mt-auto pt-2 text-[12px] text-brand-text hover:underline self-start">
+                    {more[box.key] ? 'Mostrar menos' : `Ver mais ${Math.min(list.length, 20) - 6}`}
+                  </button>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
-      <button className="sr-only" onClick={() => onPick(points[0].term)}>Abrir o termo com mais gasto</button>
     </div>
   );
 }
