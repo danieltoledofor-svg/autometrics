@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '@/lib/googleAds/server';
+import { isStop, words } from './text';
 
 /**
  * Mercado fora do Google, pela Apify (apify.com).
@@ -30,7 +31,8 @@ export const SOURCE_PT: Record<Source, string> = { trends: 'Google Trends', redd
 
 const API = 'https://api.apify.com/v2';
 /** Teto de gasto de cada coleta, em dólar. */
-const MAX_USD: Record<Source, number> = { trends: 0.3, reddit: 0.3, x: 0.15, tiktok: 0.4, amazon: 0.4, anuncios: 0.25, transparencia: 0.1 };
+const MAX_USD: Record<Source, number> = { trends: 0.3, reddit: 0.3, x: 0.15, tiktok: 0.4, amazon: 0.4, anuncios: 0.5, transparencia: 0.1 };
+// (O coletor do Google não aceita teto abaixo de US$ 0,50; o gasto real fica em ~US$ 0,011 por palavra.)
 /** Quantas buscas cada fonte aceita numa coleta. */
 export const MAX_QUERIES: Record<Source, number> = { trends: 5, reddit: 3, x: 3, tiktok: 3, amazon: 3, anuncios: 15, transparencia: 1 };
 
@@ -42,11 +44,12 @@ const SPECS: Record<Source, Spec> = {
     actor: 'apify~google-trends-scraper', maxItems: 5,
     input: q => ({ searchTerms: q.slice(0, 5), isMultiple: false, timeRange: 'today 3-m', geo: 'US', maxItems: q.slice(0, 5).length }),
   },
+  // automation-lab: busca sem login no Reddit (o trudax passou a exigir sessão). US$ 0,00115 por post.
   reddit: {
-    actor: 'trudax~reddit-scraper-lite', maxItems: 75,
+    actor: 'automation-lab~reddit-scraper', maxItems: 120,
     input: q => ({
-      searches: q.slice(0, 3), sort: 'top', time: 'month', searchPosts: true, searchComments: false, searchCommunities: false, searchUsers: false,
-      skipComments: true, includeMediaLinks: true, includeNSFW: false, maxItems: 75, maxPostCount: 25,
+      searchQuery: q[0], searchQueries: q.slice(1, 3), sort: 'relevance', timeFilter: 'year', maxPostsPerSource: 40,
+      includeComments: false, includeNsfw: false, deduplicatePosts: true,
     }),
   },
   tiktok: {
@@ -97,7 +100,7 @@ function explain(status: number, body: any): string {
   if (status === 401) return 'A chave da Apify não vale. Confira o APIFY_TOKEN.';
   if (status === 402 || /credit|usage|limit/i.test(msg)) return 'Acabou o crédito do mês na Apify.';
   if (status === 404) return 'A Apify não achou este coletor.';
-  return `A Apify recusou a coleta (${status}).`;
+  return `A Apify recusou a coleta (${status}${body?.error?.message ? `: ${cut(body.error.message, 160)}` : ''}).`;
 }
 
 /** Começa a coleta de uma fonte. Devolve o id da coleta no banco. */
@@ -138,7 +141,7 @@ export async function checkRuns(opts: { nicheId?: string; deadline?: number } = 
         if (Date.now() - new Date(r.started_at).getTime() > 40 * 60 * 1000) throw new Error('A coleta passou de 40 minutos e foi deixada de lado.');
         continue;
       }
-      if (run.status !== 'SUCCEEDED') throw new Error(run.status === 'TIMED-OUT' ? 'A coleta passou do tempo na Apify.' : 'A coleta falhou na Apify.');
+      if (run.status !== 'SUCCEEDED') throw new Error(run.status === 'TIMED-OUT' ? 'A coleta passou do tempo na Apify.' : `A coleta falhou na Apify${run.statusMessage ? `: ${cut(run.statusMessage, 160)}` : '.'}`);
       const items = await apify(`/datasets/${run.defaultDatasetId}/items?clean=true&format=json&limit=300`);
       const rows = (Array.isArray(items) ? items : []).map((it: any) => normalize(r.source as Source, it, r.queries || [])).filter(Boolean).map((x: any) => ({ ...x, run_id: r.id, niche_id: r.niche_id, source: r.source }));
       if (rows.length) await db.from('term_market_items').insert(rows);
@@ -152,6 +155,16 @@ export async function checkRuns(opts: { nicheId?: string; deadline?: number } = 
 
 const num = (v: any) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const cut = (s: any, max: number) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max)}…` : t; };
+/** O texto fala de alguma das buscas? Pelo menos 2 palavras dela (ou todas, se tiver menos). */
+function about(text: string, queries: string[]) {
+  const t = ` ${words(text).join(' ')} `;
+  return queries.some(q => {
+    const ws = words(q).filter(w => !isStop(w));
+    const hits = ws.filter(w => t.includes(` ${w}`)).length;
+    return ws.length > 0 && hits >= Math.min(2, ws.length);
+  });
+}
+
 /** "https://www.foo.com/x" ou "foo.com › bar" → "foo.com". */
 export const domainOf = (v: any) => {
   const t = String(v || '').trim().split(/\s|›/)[0];
@@ -200,10 +213,12 @@ export function normalize(source: Source, it: any, queries: string[]): any | nul
     return { query: String(it.searchTerm || it.inputUrlOrTerm || ''), title: String(it.searchTerm || it.inputUrlOrTerm || ''), url: null, metrics: { series, change_pct: change, rising, top }, posted_at: null };
   }
   if (source === 'reddit') {
-    if (it.dataType && it.dataType !== 'post') return null;
+    if ((it.type && it.type !== 'post') || !it.title) return null;
+    // A busca do Reddit devolve muito post solto ("baking" → receitas de bolo): fica só o que fala do assunto.
+    if (!about(`${it.title} ${it.selfText || ''}`, queries)) return null;
     return {
-      query: null, title: cut(it.title, 300), url: it.url || null, posted_at: iso(it.createdAt),
-      metrics: { community: it.communityName || null, upvotes: num(it.upVotes), comments: num(it.numberOfComments), body: cut(it.body, 400) },
+      query: null, title: cut(it.title, 300), url: it.url || (it.permalink ? `https://www.reddit.com${it.permalink}` : null), posted_at: iso(it.createdAt),
+      metrics: { community: it.subreddit || null, upvotes: num(it.score), comments: num(it.numComments), body: cut(it.selfText, 400) },
     };
   }
   if (source === 'tiktok') {
@@ -213,8 +228,8 @@ export function normalize(source: Source, it: any, queries: string[]): any | nul
     };
   }
   return {
-    query: null, title: cut(it.title, 250), url: it.url || null, posted_at: null,
-    metrics: { price: num(it.price?.value) || null, currency: it.price?.currency || null, stars: num(it.stars) || null, reviews: num(it.reviewsCount), brand: it.brand || null },
+    query: null, title: cut(it.title, 250), url: it.url || (it.asin ? `https://www.amazon.com/dp/${it.asin}` : null), posted_at: null,
+    metrics: { price: num(it.price?.value) || null, currency: it.price?.currency || null, stars: num(it.stars) || null, reviews: num(it.reviewsCount), brand: it.brand || null, sponsored: !!it.isSponsored, bestseller: !!it.bestsellerBadge },
   };
 }
 
