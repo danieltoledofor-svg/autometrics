@@ -34,6 +34,7 @@ const inter = Inter({ subsets: ['latin'], display: 'swap' });
 
 const STEPS = ['Modelo', 'Campanha', 'Anúncio', 'Onde subir', 'Conferir'];
 const SAVED = 'autometrics_criador_rascunho';
+const TERMS_HANDOFF = 'autometrics_criador_termos';
 const MATCH: Record<string, string> = { EXACT: 'exata', PHRASE: 'frase', BROAD: 'ampla' };
 const STRATEGY: Record<string, string> = {
   MAXIMIZE_CONVERSIONS: 'Maximizar conversões', TARGET_CPA: 'CPA desejado', MAXIMIZE_CONVERSION_VALUE: 'Maximizar valor das conversões',
@@ -101,7 +102,20 @@ export default function CampaignBuilderPage() {
   }, []);
   const keep = (d: Draft | null, cur = currency) => { try { if (d) localStorage.setItem(SAVED, JSON.stringify({ draft: d, currency: cur })); else localStorage.removeItem(SAVED); } catch { /* sem armazenamento */ } };
   const setDraft = (fn: (d: Draft) => Draft) => setDraftState(d => { const next = fn(d || emptyDraft()); keep(next); return next; });
-  const start = (d: Draft, cur: string) => { setDraftState(d); setCurrency(cur); keep(d, cur); setStep(1); window.scrollTo({ top: 0 }); };
+  // Palavras vindas do plano de teste da aba Termos: entram no rascunho que começar (ou no que já existe).
+  const [fromTerms, setFromTerms] = useState<{ palavras: { texto: string; tipo: string }[]; negativas: { texto: string; tipo: string }[]; origem: string } | null>(null);
+  useEffect(() => { try { const t = JSON.parse(localStorage.getItem(TERMS_HANDOFF) || 'null'); if (t?.palavras) setFromTerms(t); } catch { /* ilegível */ } }, []);
+  const withTerms = (d: Draft): Draft => {
+    if (!fromTerms) return d;
+    const add = (list: { texto: string; tipo: string }[], more: { texto: string; tipo: string }[]) => {
+      const seen = new Set(list.map(k => `${k.texto.toLowerCase()}|${k.tipo}`));
+      return [...list, ...more.filter(k => !seen.has(`${k.texto.toLowerCase()}|${k.tipo}`))];
+    };
+    try { localStorage.removeItem(TERMS_HANDOFF); } catch { /* sem armazenamento */ }
+    setFromTerms(null);
+    return { ...d, palavras: add(d.palavras, fromTerms.palavras), negativas: add(d.negativas, fromTerms.negativas) };
+  };
+  const start = (d0: Draft, cur: string) => { const d = withTerms(d0); setDraftState(d); setCurrency(cur); keep(d, cur); setStep(1); window.scrollTo({ top: 0 }); };
 
   useEffect(() => {
     const t = localStorage.getItem('autometrics_theme') as 'dark' | 'light' | null;
@@ -221,6 +235,15 @@ export default function CampaignBuilderPage() {
 
         {creating && list?.allowed && step === 0 && (
           <div className={`${card} border rounded-xl p-4 space-y-3`}>
+            {fromTerms && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand/30 bg-brand/5 px-3 py-2 text-xs">
+                <span className={head}>Do plano de termos ({fromTerms.origem}): <b>{fromTerms.palavras.length} palavras-chave</b> e <b>{fromTerms.negativas.length} negativas</b> entram no rascunho quando você escolher o modelo ou começar do zero.</span>
+                <span className="flex gap-2">
+                  {draft && <button onClick={() => { const d = withTerms(draft); setDraftState(d); keep(d); setStep(1); }} className="font-medium text-brand-text hover:underline">Pôr no rascunho atual</button>}
+                  <button onClick={() => { try { localStorage.removeItem(TERMS_HANDOFF); } catch { /* sem armazenamento */ } setFromTerms(null); }} className={`${muted} hover:text-neg`}>Descartar</button>
+                </span>
+              </div>
+            )}
             {draft && (
               <div className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border ${line} ${soft} px-3 py-2 text-xs`}>
                 <span className={head}>Há um rascunho em andamento: <b>{draft.nome || 'sem nome'}</b></span>

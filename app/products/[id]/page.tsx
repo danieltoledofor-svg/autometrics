@@ -6,7 +6,7 @@ import {
   ArrowLeft, Columns, X, ExternalLink, Calendar, Link as LinkIcon,
   PlayCircle, PauseCircle, RefreshCw, FileText, Sun, Moon,
   Video, NotebookPen, Check, BarChart2, TrendingUp, Tv2, Settings2, Globe, BarChart, Hash,
-  SlidersHorizontal, LayoutGrid, Target, Package, Settings, LogOut, AlertTriangle, Layers, Megaphone, KeyRound, ListChecks, Sparkles, Route, Copy, CopyPlus
+  SlidersHorizontal, LayoutGrid, Target, Package, Settings, LogOut, AlertTriangle, Layers, Megaphone, KeyRound, ListChecks, Sparkles, Route, Copy, CopyPlus, TextSearch
 } from 'lucide-react';
 import {
   BarChart as RechartsBarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid, Legend
@@ -665,6 +665,7 @@ export default function ProductDetailPage() {
             { href: '/planning', icon: <Target size={18} aria-hidden="true" />, label: 'Metas' },
             { href: '/products', icon: <Package size={18} aria-hidden="true" />, label: 'Campanhas', active: true },
             { href: '/analise-ia', icon: <Sparkles size={18} aria-hidden="true" />, label: 'Análise de IA' },
+            { href: '/termos-de-pesquisa', icon: <TextSearch size={18} aria-hidden="true" />, label: 'Termos' },
             { href: '/rastreamento', icon: <Route size={18} aria-hidden="true" />, label: 'Rastreamento' },
             { href: '/integration', icon: <Settings size={18} aria-hidden="true" />, label: 'Integração' },
           ].map(item => (

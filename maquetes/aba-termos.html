@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Maquete — aba Termos (dados de exemplo)</title>
+<style>
+:root{--canvas:#08090a;--s1:#0f1011;--s2:#141516;--s3:#1c1d1f;--line:#23252a;--line2:#34343a;--ink:#f7f8f8;--muted:#d0d6e0;--subtle:#8a8f98;--faint:#62666d;--brand:#5e6ad2;--brandt:#9aa3ef;--pos:#27a644;--neg:#eb5757;--warn:#e2b340;--c1:#7c86e0;--c2:#d9913f}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--canvas);color:var(--muted);font:14px/1.45 Inter,-apple-system,"SF Pro Text",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.app{display:flex;min-height:100vh;width:1440px}
+.side{width:224px;background:var(--s1);border-right:1px solid var(--line);padding:16px 10px;flex-shrink:0}
+.logo{color:var(--ink);font-weight:600;font-size:15px;padding:4px 10px 18px}
+.nav a{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:8px;color:var(--subtle);font-weight:500;text-decoration:none;margin-bottom:2px}
+.nav a.on{background:var(--s2);color:var(--ink)} .nav a.on i{color:var(--brandt)}
+.nav i{font-style:normal;width:16px;text-align:center}
+.new{font-size:10px;background:rgba(94,106,210,.18);color:var(--brandt);border-radius:4px;padding:1px 5px;margin-left:auto}
+main{flex:1;padding:24px 32px;min-width:0}
+h1{color:var(--ink);font-size:22px;font-weight:600;letter-spacing:-.4px}
+h2{color:var(--ink);font-size:15px;font-weight:500}
+.sub{color:var(--subtle);font-size:13px;margin-top:2px}
+.row{display:flex;gap:12px;align-items:center}
+.between{justify-content:space-between}
+.btn{white-space:nowrap;height:32px;padding:0 14px;border-radius:8px;font:500 14px Inter,system-ui;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s1);color:var(--ink)}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.q{background:none;border-color:transparent;color:var(--subtle)}
+.seg{display:inline-flex;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:3px;gap:2px}
+.seg span{white-space:nowrap;padding:4px 10px;border-radius:6px;color:var(--subtle);font-weight:500;font-size:13px}
+.seg span.on{background:var(--s3);color:var(--ink)}
+.niches{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-top:18px}
+.niches span{padding:9px 14px;color:var(--subtle);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px;display:flex;gap:6px;align-items:center}
+.niches span.on{color:var(--ink);border-color:var(--brand)}
+.niches b{font-weight:500;font-size:11px;color:var(--subtle);background:var(--s2);border-radius:4px;padding:0 5px}
+.chips{display:flex;gap:8px;margin:14px 0 18px;flex-wrap:wrap;align-items:center}
+.chip{border:1px solid var(--line);background:var(--s1);border-radius:6px;padding:4px 10px;font-size:13px;color:var(--muted)}
+.chip.on{background:var(--s3);border-color:var(--line2);color:var(--ink)}
+.chip small{color:var(--subtle);margin-left:4px}
+.lbl{font-size:12px;color:var(--subtle);font-weight:500}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.kpi .v{color:var(--ink);font-size:24px;font-weight:600;margin-top:4px}
+.kpi .d{font-size:12px;margin-top:2px;color:var(--subtle)}
+.pos{color:var(--pos)}.neg{color:var(--neg)}.warn{color:var(--warn)}.bt{color:var(--brandt)}
+.grid2{display:grid;grid-template-columns:1.55fr 1fr;gap:12px;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:var(--s2);color:var(--subtle);font-weight:500;font-size:12px;text-align:right;padding:9px 8px;white-space:nowrap}
+td{padding:0 8px;height:40px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td.t{color:var(--ink);text-align:left}
+.tw{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--s1)}
+.tag{display:inline-block;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:500}
+.tg-pos{background:rgba(39,166,68,.12);color:var(--pos)}
+.tg-neg{background:rgba(235,87,87,.12);color:var(--neg)}
+.tg-warn{background:rgba(226,179,64,.12);color:var(--warn)}
+.tg-n{background:var(--s3);color:var(--subtle)}
+.tg-b{background:rgba(94,106,210,.16);color:var(--brandt)}
+.note{font-size:12px;color:var(--subtle)}
+ul.ia{list-style:none;display:flex;flex-direction:column;gap:10px;margin-top:10px}
+ul.ia li{padding-left:14px;position:relative;font-size:13px}
+ul.ia li:before{content:"";position:absolute;left:0;top:7px;width:6px;height:6px;border-radius:2px;background:var(--line2)}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.badge-demo{position:fixed;right:16px;bottom:12px;font-size:11px;color:var(--warn);background:rgba(226,179,64,.1);border:1px solid rgba(226,179,64,.3);border-radius:6px;padding:4px 8px}
+.screen{display:none}.screen.show{display:block}
+.overlay{position:relative;min-height:1132px}
+.drawer{position:absolute;top:-24px;right:-32px;width:680px;bottom:-24px;background:var(--s1);border-left:1px solid var(--line2);padding:24px}
+.dim{position:absolute;inset:-24px -32px;background:rgba(0,0,0,.55)}
+.src{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:12px}
+.bar{height:6px;border-radius:3px;background:var(--s3);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--c1)}
+.input{height:36px;border:1px solid var(--line2);background:var(--s1);border-radius:8px;padding:0 12px;display:flex;align-items:center;color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Autometrics</div>
+  <nav class="nav">
+    <a><i>▦</i>Dashboard</a>
+    <a><i>◫</i>Campanhas</a>
+    <a><i>✦</i>Análise de IA</a>
+    <a class="on"><i>⌕</i>Termos <span class="new">novo</span></a>
+    <a><i>＋</i>Criar campanha</a>
+    <a><i>⇄</i>Rastreamento</a>
+    <a><i>$</i>Vendas</a>
+    <a><i>⚙</i>IA</a>
+  </nav>
+</aside>
+
+<main>
+
+<!-- ============ TELA 1: MAPA DO NICHO ============ -->
+<section class="screen" id="s1">
+  <div class="row between">
+    <div><h1>Termos de pesquisa</h1><div class="sub">Tudo o que as pessoas digitaram e clicou nas suas campanhas, cruzado por nicho e por área.</div></div>
+    <div class="row">
+      <div class="seg"><span>7 dias</span><span class="on">30 dias</span><span>90 dias</span><span>Tudo</span></div>
+      <span class="btn">Comparar com: 30 dias anteriores ▾</span>
+      <span class="btn p">✦ Pedir leitura da IA</span>
+    </div>
+  </div>
+
+  <div class="niches">
+    <span>Todos</span><span class="on">Emagrecimento <b>WL</b></span><span>Memória <b>MEM</b></span><span>Neuropatia <b>NEURO</b></span><span>Pressão <b>BP</b></span><span>Ereção <b>ED</b></span><span>Articulações <b>JOINT</b></span><span>Zumbido</span><span>Próstata</span><span class="note" style="margin-left:auto">＋ nicho</span>
+  </div>
+  <div class="chips">
+    <span class="lbl" style="margin-right:4px">Área</span>
+    <span class="chip on">Todas <small>4.812</small></span>
+    <span class="chip">Emagrecimento amplo <small>2.140</small></span>
+    <span class="chip">Baking soda <small>611</small></span>
+    <span class="chip">Truque da gelatina <small>484</small></span>
+    <span class="chip">Sal rosa <small>392</small></span>
+    <span class="chip">"Mounjaro natural" <small>377</small></span>
+    <span class="chip">Café / loophole <small>208</small></span>
+    <span class="chip">Nome de produto <small>600</small></span>
+    <span class="note">＋ área</span>
+    <span style="margin-left:auto" class="lbl">Tipo</span>
+    <div class="seg"><span class="on">Todos</span><span>Mecanismo</span><span>Amplo</span><span>Cauda longa</span><span>Produto/marca</span></div>
+  </div>
+
+  <div class="kpis">
+    <div class="card kpi"><div class="lbl">Termos com clique</div><div class="v">4.812</div><div class="d">em 41 campanhas [WL]</div></div>
+    <div class="card kpi"><div class="lbl">Termos que venderam</div><div class="v">213</div><div class="d"><span class="pos">▲ 18</span> vs. período anterior</div></div>
+    <div class="card kpi"><div class="lbl">Custo por venda (termos que venderam)</div><div class="v">US$ 38,70</div><div class="d"><span class="pos">▼ 9%</span> vs. período anterior</div></div>
+    <div class="card kpi"><div class="lbl">Crescendo agora</div><div class="v">37</div><div class="d">cliques subindo 7 dias seguidos</div></div>
+    <div class="card kpi"><div class="lbl">Só gasto</div><div class="v">128</div><div class="d">gastaram mais de 1 venda e não venderam</div></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="row between"><h2>Mapa de leitura</h2><span class="note">bolha = cliques · cada ponto é um termo (ou família de termos)</span></div>
+      <svg viewBox="0 0 760 330" width="100%" style="margin-top:8px;display:block">
+        <g font-size="11" fill="#8a8f98" font-family="Inter,system-ui">
+          <rect x="50" y="10" width="340" height="140" fill="rgba(39,166,68,.06)"/>
+          <rect x="390" y="10" width="360" height="140" fill="rgba(226,179,64,.05)"/>
+          <rect x="50" y="150" width="340" height="140" fill="rgba(255,255,255,.015)"/>
+          <rect x="390" y="150" width="360" height="140" fill="rgba(235,87,87,.05)"/>
+          <line x1="390" y1="10" x2="390" y2="290" stroke="#34343a" stroke-dasharray="3 3"/>
+          <line x1="50" y1="150" x2="750" y2="150" stroke="#34343a" stroke-dasharray="3 3"/>
+          <text x="60" y="28" fill="#27a644" font-weight="500" font-size="12">Escalar — vende barato e está crescendo</text>
+          <text x="740" y="28" text-anchor="end" fill="#e2b340" font-weight="500" font-size="12">Observar — crescendo, ainda caro</text>
+          <text x="60" y="282" font-weight="500" font-size="12">Manter — vende, estável</text>
+          <text x="740" y="282" text-anchor="end" fill="#eb5757" font-weight="500" font-size="12">Cortar — caro ou só gasto, caindo</text>
+          <text x="400" y="312" text-anchor="middle">Custo por venda em relação à meta  →  (meta = linha do meio)</text>
+          <text x="16" y="150" transform="rotate(-90 16 150)" text-anchor="middle">Cliques: 7 dias vs. 7 anteriores  →</text>
+          <!-- bubbles -->
+          <circle cx="150" cy="60" r="20" fill="rgba(124,134,224,.55)" stroke="#9aa3ef"/><text x="175" y="52" fill="#f7f8f8">baking soda weight loss</text>
+          <circle cx="250" cy="100" r="13" fill="rgba(124,134,224,.55)" stroke="#9aa3ef"/><text x="268" y="104" fill="#d0d6e0">gelatin trick recipe</text>
+          <circle cx="120" cy="125" r="9" fill="rgba(124,134,224,.55)"/><text x="134" y="140" fill="#d0d6e0">pink salt trick</text>
+          <circle cx="200" cy="200" r="24" fill="rgba(124,134,224,.4)"/><text x="228" y="204" fill="#d0d6e0">[produto] reviews</text>
+          <circle cx="320" cy="240" r="11" fill="rgba(124,134,224,.4)"/><text x="335" y="244" fill="#d0d6e0">natural mounjaro</text>
+          <circle cx="470" cy="45" r="16" fill="rgba(217,145,63,.45)"/><text x="492" y="49" fill="#d0d6e0">coffee loophole recipe</text>
+          <circle cx="560" cy="110" r="8" fill="rgba(217,145,63,.45)"/><text x="574" y="114" fill="#d0d6e0">belly fat drink before bed</text>
+          <circle cx="520" cy="210" r="18" fill="rgba(235,87,87,.35)"/><text x="544" y="214" fill="#d0d6e0">how to lose weight fast</text>
+          <circle cx="660" cy="245" r="22" fill="rgba(235,87,87,.35)"/><text x="600" y="190" fill="#d0d6e0">weight loss pills</text>
+          <circle cx="430" cy="170" r="6" fill="rgba(235,87,87,.35)"/>
+          <circle cx="610" cy="160" r="7" fill="rgba(235,87,87,.35)"/>
+          <circle cx="90" cy="180" r="6" fill="rgba(124,134,224,.4)"/>
+        </g>
+      </svg>
+    </div>
+    <div class="card">
+      <div class="row between"><h2>Leitura da IA — Emagrecimento</h2><span class="tag tg-n">DeepSeek Flash · US$ 0,004</span></div>
+      <div class="note" style="margin-top:2px">Gerada hoje 09:12 · 41 campanhas · 30 dias</div>
+      <ul class="ia">
+        <li><span class="ink" style="color:var(--ink)">Mecanismo vende mais que amplo.</span> Termos de mecanismo (baking soda, gelatina, sal rosa) tiveram custo por venda de US$ 31; termos amplos, US$ 64.</li>
+        <li><span style="color:var(--ink)">Baking soda está subindo:</span> cliques +48% na última semana em 6 campanhas diferentes, e já vendeu em 4 delas.</li>
+        <li><span style="color:var(--ink)">"Coffee loophole" é novo:</span> apareceu há 9 dias, tem muito clique e 1 venda. Ainda cedo para dizer.</li>
+        <li><span style="color:var(--ink)">"weight loss pills" só gasta:</span> US$ 412 em 11 campanhas, nenhuma venda. Vale negativar nas campanhas de fundo.</li>
+      </ul>
+      <div class="row" style="margin-top:14px;gap:8px"><span class="tag tg-b">Jev: mexer agora em 3 · esperar em 9</span><span class="btn q" style="height:26px;font-size:13px">Perguntar algo sobre este nicho…</span></div>
+    </div>
+  </div>
+
+  <div class="row between" style="margin:20px 0 10px"><h2>Termos — Emagrecimento · todas as áreas</h2>
+    <div class="row"><div class="seg"><span class="on">Todos</span><span>Vende bem</span><span>Crescendo</span><span>Só gasto</span><span>Novo</span></div><span class="btn">Juntar termos parecidos ✓</span><span class="btn">Exportar</span></div></div>
+  <div class="tw"><table style="font-size:12.5px">
+    <tr><th>Termo (família)</th><th style="text-align:left">Área</th><th style="text-align:left">Tipo</th><th style="text-align:left">Sinal</th><th>Campanhas</th><th>Cliques</th><th>Custo</th><th>Vendas</th><th>Custo/venda</th><th>7d vs ant.</th></tr>
+    <tr><td class="t">baking soda weight loss <span class="note">+23</span></td><td style="text-align:left">Baking soda</td><td style="text-align:left"><span class="tag tg-n">Mecanismo</span></td><td style="text-align:left"><span class="tag tg-pos">Vende bem</span> <span class="tag tg-b">Crescendo</span></td><td>6</td><td>1.284</td><td>US$ 612,40</td><td>21</td><td class="pos">US$ 29,16</td><td class="pos">▲ 48%</td></tr>
+    <tr><td class="t">[produto] reviews <span class="note">+41</span></td><td style="text-align:left">Nome de produto</td><td style="text-align:left"><span class="tag tg-n">Produto/marca</span></td><td style="text-align:left"><span class="tag tg-pos">Vende bem</span></td><td>14</td><td>2.110</td><td>US$ 1.020,00</td><td>33</td><td class="pos">US$ 30,91</td><td>▲ 3%</td></tr>
+    <tr><td class="t">gelatin trick recipe for weight loss <span class="note">+12</span></td><td style="text-align:left">Truque da gelatina</td><td style="text-align:left"><span class="tag tg-n">Cauda longa</span></td><td style="text-align:left"><span class="tag tg-pos">Vende bem</span></td><td>4</td><td>540</td><td>US$ 318,90</td><td>9</td><td class="pos">US$ 35,43</td><td class="pos">▲ 22%</td></tr>
+    <tr><td class="t">coffee loophole recipe <span class="note">+6</span></td><td style="text-align:left">Café / loophole</td><td style="text-align:left"><span class="tag tg-n">Mecanismo</span></td><td style="text-align:left"><span class="tag tg-b">Novo</span> <span class="tag tg-b">Crescendo</span></td><td>3</td><td>702</td><td>US$ 188,10</td><td>1</td><td>US$ 188,10</td><td class="pos">▲ 210%</td></tr>
+    <tr><td class="t">how to lose weight fast <span class="note">+58</span></td><td style="text-align:left">Emagrecimento amplo</td><td style="text-align:left"><span class="tag tg-n">Amplo</span></td><td style="text-align:left"><span class="tag tg-warn">Caro</span></td><td>19</td><td>3.940</td><td>US$ 1.388,00</td><td>12</td><td class="neg">US$ 115,66</td><td class="neg">▼ 12%</td></tr>
+    <tr><td class="t">weight loss pills <span class="note">+17</span></td><td style="text-align:left">Emagrecimento amplo</td><td style="text-align:left"><span class="tag tg-n">Amplo</span></td><td style="text-align:left"><span class="tag tg-neg">Só gasto</span></td><td>11</td><td>1.205</td><td>US$ 412,30</td><td>0</td><td style="color:var(--faint)">—</td><td class="neg">▼ 30%</td></tr>
+  </table></div>
+</section>
+
+<!-- ============ TELA 2: DETALHE DO TERMO ============ -->
+<section class="screen" id="s2">
+ <div class="overlay">
+  <div style="opacity:.35"><h1>Termos de pesquisa</h1><div class="sub">Emagrecimento · Baking soda</div>
+    <div class="kpis" style="margin-top:20px"><div class="card kpi" style="height:90px"></div><div class="card kpi"></div><div class="card kpi"></div><div class="card kpi"></div><div class="card kpi"></div></div>
+    <div class="card" style="height:600px;margin-top:12px"></div></div>
+  <div class="dim"></div>
+  <div class="drawer">
+    <div class="row between"><div><div class="note">Emagrecimento › Baking soda · Mecanismo</div><h1 style="margin-top:2px">baking soda weight loss</h1><div class="sub">Família com 24 termos: "baking soda trick", "baking soda and lemon for belly fat", …</div></div><span class="btn q">✕</span></div>
+    <div class="row" style="gap:6px;margin-top:10px"><span class="tag tg-pos">Vende bem</span><span class="tag tg-b">Crescendo</span><span class="tag tg-pos">Jev: mexer agora</span></div>
+    <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin-top:16px">
+      <div class="card kpi"><div class="lbl">Custo</div><div class="v" style="font-size:20px">US$ 612</div></div>
+      <div class="card kpi"><div class="lbl">Vendas</div><div class="v" style="font-size:20px">21</div></div>
+      <div class="card kpi"><div class="lbl">Custo/venda</div><div class="v pos" style="font-size:20px">US$ 29,16</div><div class="d">nicho: US$ 38,70</div></div>
+      <div class="card kpi"><div class="lbl">Cliques 7d</div><div class="v" style="font-size:20px">412</div><div class="d pos">▲ 48%</div></div>
+    </div>
+    <div class="card" style="margin-top:12px"><div class="row between"><h2>Dia a dia</h2><span class="note"><span style="color:var(--c2)">■</span> custo &nbsp; <span style="color:var(--c1)">■</span> vendas</span></div>
+      <svg viewBox="0 0 620 110" width="100%" style="margin-top:6px"><g stroke="#23252a"><line x1="0" y1="100" x2="620" y2="100"/><line x1="0" y1="55" x2="620" y2="55"/><line x1="0" y1="10" x2="620" y2="10"/></g>
+      <polyline fill="none" stroke="#d9913f" stroke-width="2" points="0,90 40,88 80,85 120,86 160,80 200,82 240,76 280,70 320,72 360,64 400,60 440,52 480,48 520,40 560,34 600,28 620,24"/>
+      <g fill="#7c86e0"><rect x="76" y="88" width="8" height="12"/><rect x="236" y="88" width="8" height="12"/><rect x="316" y="76" width="8" height="24"/><rect x="396" y="88" width="8" height="12"/><rect x="436" y="76" width="8" height="24"/><rect x="516" y="64" width="8" height="36"/><rect x="556" y="76" width="8" height="24"/><rect x="596" y="64" width="8" height="36"/></g></svg>
+    </div>
+    <div class="row between" style="margin:14px 0 8px"><h2>Em quais campanhas apareceu</h2><span class="note">6 campanhas · 2 logins</span></div>
+    <div class="tw"><table>
+      <tr><th>Campanha</th><th>Palavra-chave que acionou</th><th>Custo</th><th>Vendas</th><th>Custo/venda</th></tr>
+      <tr><td class="t">[WL][FF] Produto A — US</td><td class="mono">"baking soda" (frase)</td><td>US$ 221,00</td><td>9</td><td class="pos">US$ 24,56</td></tr>
+      <tr><td class="t">[WL][TF] Baking soda — US</td><td class="mono">baking soda trick (ampla)</td><td>US$ 190,40</td><td>7</td><td class="pos">US$ 27,20</td></tr>
+      <tr><td class="t">[WL][GD] Produto B — CA</td><td class="mono">[baking soda weight loss]</td><td>US$ 98,00</td><td>3</td><td>US$ 32,67</td></tr>
+      <tr><td class="t">[WL][FF] Produto C — US</td><td class="mono">weight loss drink (ampla)</td><td>US$ 103,00</td><td>2</td><td class="neg">US$ 51,50</td></tr>
+    </table></div>
+    <div class="grid2" style="grid-template-columns:1fr 1fr">
+      <div class="card"><h2>Fora do Google <span class="note">· coletado há 2 dias</span></h2>
+        <ul class="ia"><li>Google Trends (EUA): <span class="pos">▲ 62%</span> em 30 dias</li><li>Reddit: 34 conversas em 30 dias, a maioria em r/loseit perguntando se funciona</li><li>TikTok: 11 vídeos com mais de 500 mil views na semana</li><li>Amazon: 3 produtos "baking soda" no top 100 de emagrecimento</li></ul></div>
+      <div class="card"><h2>O que a IA diz</h2><p style="font-size:13px;margin-top:8px">Vende em campanhas de fundo e de topo, com custo por venda 25% abaixo do nicho. A procura está subindo no Google e no TikTok ao mesmo tempo. Vale ter uma área própria e palavras-chave de frase com "baking soda" nas próximas campanhas de emagrecimento.</p>
+        <div class="row" style="margin-top:12px;gap:8px"><span class="btn p">Usar no próximo teste</span><span class="btn">Ver termos parecidos</span></div></div>
+    </div>
+  </div>
+ </div>
+</section>
+
+<!-- ============ TELA 3: MERCADO (APIFY) ============ -->
+<section class="screen" id="s3">
+  <div class="row between">
+    <div><h1>Termos de pesquisa</h1><div class="sub">Emagrecimento · o que as pessoas falam e compram fora do Google</div></div>
+    <div class="row"><span class="note">Última coleta: ontem 06:00 · custou US$ 0,84 na Apify</span><span class="btn">Fontes e frequência</span><span class="btn p">Coletar agora</span></div>
+  </div>
+  <div class="niches" style="margin-top:14px"><span>Nas campanhas</span><span class="on">Mercado (fora do Google)</span><span>Planejar teste</span></div>
+
+  <div class="src">
+    <div class="card"><div class="row between"><h2>Google Trends</h2><span class="tag tg-n">EUA · 90 dias</span></div><div class="note" style="margin-top:6px">Procura por assunto, sem precisar de clique</div>
+      <div style="margin-top:10px;font-size:13px"><div class="row between"><span>baking soda weight loss</span><span class="pos">▲ 62%</span></div><div class="row between"><span>coffee loophole</span><span class="pos">▲ 340%</span></div><div class="row between"><span>gelatin trick</span><span class="neg">▼ 18%</span></div></div></div>
+    <div class="card"><div class="row between"><h2>Reddit</h2><span class="tag tg-n">8 comunidades</span></div><div class="note" style="margin-top:6px">r/loseit, r/WeightLossAdvice, r/Ozempic…</div>
+      <div style="margin-top:10px;font-size:13px"><div class="row between"><span>conversas no mês</span><span style="color:var(--ink)">1.920</span></div><div class="row between"><span>dor mais citada</span><span>"platô depois dos 40"</span></div><div class="row between"><span>tom</span><span>desconfiado de pílulas</span></div></div></div>
+    <div class="card"><div class="row between"><h2>TikTok</h2><span class="tag tg-n">hashtags + busca</span></div><div class="note" style="margin-top:6px">#weightlosstips, #pinksalttrick…</div>
+      <div style="margin-top:10px;font-size:13px"><div class="row between"><span>vídeos novos (7d)</span><span style="color:var(--ink)">2.310</span></div><div class="row between"><span>assunto que mais subiu</span><span>coffee loophole</span></div><div class="row between"><span>views somadas</span><span>48 mi</span></div></div></div>
+    <div class="card"><div class="row between"><h2>Amazon</h2><span class="tag tg-n">mais vendidos</span></div><div class="note" style="margin-top:6px">Top 100 emagrecimento + avaliações</div>
+      <div style="margin-top:10px;font-size:13px"><div class="row between"><span>ingrediente em alta</span><span>berberina</span></div><div class="row between"><span>reclamação mais comum</span><span>"não senti nada"</span></div><div class="row between"><span>preço médio top 20</span><span>US$ 34</span></div></div></div>
+  </div>
+
+  <div class="row between" style="margin:20px 0 10px"><h2>Assuntos em alta × o que já testamos</h2><span class="note">cruzamento feito pela IA · o mesmo assunto em várias fontes pesa mais</span></div>
+  <div class="tw"><table>
+    <tr><th>Assunto</th><th style="text-align:left">Onde está subindo</th><th>Força do sinal</th><th style="text-align:left">Nas nossas campanhas</th><th style="text-align:left">O que fazer</th></tr>
+    <tr><td class="t">Coffee loophole</td><td style="text-align:left">Trends · TikTok · Reddit</td><td><div class="bar" style="width:120px;margin-left:auto"><i style="width:92%"></i></div></td><td style="text-align:left"><span class="tag tg-b">Novo</span> 3 campanhas, 1 venda</td><td style="text-align:left">Dar mais tempo; criar área própria</td></tr>
+    <tr><td class="t">Baking soda</td><td style="text-align:left">Trends · TikTok</td><td><div class="bar" style="width:120px;margin-left:auto"><i style="width:74%"></i></div></td><td style="text-align:left"><span class="tag tg-pos">Vende bem</span> 6 campanhas</td><td style="text-align:left">Levar para as próximas campanhas</td></tr>
+    <tr><td class="t">Berberina "Ozempic natural"</td><td style="text-align:left">Amazon · Reddit</td><td><div class="bar" style="width:120px;margin-left:auto"><i style="width:66%"></i></div></td><td style="text-align:left"><span class="tag tg-warn">Nunca testado</span></td><td style="text-align:left" class="bt">Oportunidade: testar como mecanismo</td></tr>
+    <tr><td class="t">Platô depois dos 40</td><td style="text-align:left">Reddit</td><td><div class="bar" style="width:120px;margin-left:auto"><i style="width:48%"></i></div></td><td style="text-align:left"><span class="tag tg-n">Pouco clique</span> 38 cliques</td><td style="text-align:left">Ângulo para título de anúncio</td></tr>
+    <tr><td class="t">Gelatin trick</td><td style="text-align:left">— (caindo no Trends)</td><td><div class="bar" style="width:120px;margin-left:auto"><i style="width:20%"></i></div></td><td style="text-align:left"><span class="tag tg-pos">Vende bem</span> 4 campanhas</td><td style="text-align:left">Aproveitar enquanto dura; não abrir campanha nova</td></tr>
+  </table></div>
+</section>
+
+<!-- ============ TELA 4: PLANEJAR TESTE ============ -->
+<section class="screen" id="s4">
+  <div class="row between">
+    <div><h1>Termos de pesquisa</h1><div class="sub">Planejar um teste novo com o que já funcionou</div></div>
+  </div>
+  <div class="niches" style="margin-top:14px"><span>Nas campanhas</span><span>Mercado (fora do Google)</span><span class="on">Planejar teste</span></div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="lbl">O que você vai testar?</div>
+    <div class="row" style="margin-top:6px"><div class="input" style="flex:1">Produto novo de emagrecimento com mecanismo "sal rosa + limão", mulheres 40+, EUA</div>
+      <div class="seg"><span class="on">Emagrecimento</span><span>Outro nicho…</span></div><span class="btn p">✦ Montar plano</span></div>
+    <div class="note" style="margin-top:6px">A IA lê os termos de todas as suas campanhas do nicho + o mercado coletado. Custo estimado: US$ 0,01.</div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+    <div class="card"><div class="row between"><h2>Comece com</h2><span class="tag tg-pos">venderam em campanhas parecidas</span></div>
+      <table style="margin-top:8px"><tr><th>Termo</th><th>Vendas</th><th>Custo/venda</th></tr>
+      <tr><td class="t">pink salt trick</td><td>14</td><td class="pos">US$ 27</td></tr>
+      <tr><td class="t">salt water flush weight loss</td><td>6</td><td class="pos">US$ 33</td></tr>
+      <tr><td class="t">morning drink belly fat</td><td>9</td><td>US$ 39</td></tr>
+      <tr><td class="t">pink salt recipe for women</td><td>4</td><td class="pos">US$ 31</td></tr></table></div>
+    <div class="card"><div class="row between"><h2>Evite desde o início</h2><span class="tag tg-neg">só gasto em várias campanhas</span></div>
+      <table style="margin-top:8px"><tr><th>Termo</th><th>Campanhas</th><th>Gasto sem venda</th></tr>
+      <tr><td class="t">weight loss pills</td><td>11</td><td class="neg">US$ 412</td></tr>
+      <tr><td class="t">free weight loss diet</td><td>8</td><td class="neg">US$ 205</td></tr>
+      <tr><td class="t">pink salt side effects</td><td>3</td><td class="neg">US$ 88</td></tr>
+      <tr><td class="t">salt bath detox</td><td>2</td><td class="neg">US$ 61</td></tr></table>
+      <div class="note" style="margin-top:8px">Vira lista de negativas no criador de campanhas.</div></div>
+    <div class="card"><div class="row between"><h2>Ângulos do mercado</h2><span class="tag tg-b">Reddit · TikTok</span></div>
+      <ul class="ia"><li>"Platô depois dos 40" é a dor mais citada pelas mulheres no Reddit.</li><li>No TikTok o sal rosa aparece junto de "manhã em jejum" — bom para cauda longa.</li><li>Desconfiança de pílula: anúncio que fala em "bebida" ou "receita" casa com a procura.</li></ul></div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <div class="row between"><h2>Estrutura sugerida</h2><span class="note">baseada em 41 campanhas de emagrecimento</span></div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px;font-size:13px">
+      <div><div class="lbl">Grupo 1 · Mecanismo</div><div style="color:var(--ink);margin-top:4px">12 palavras-chave de frase com "pink salt"</div><div class="note">o tipo que mais vendeu no nicho</div></div>
+      <div><div class="lbl">Grupo 2 · Cauda longa</div><div style="color:var(--ink);margin-top:4px">8 palavras exatas de receita e manhã</div><div class="note">menor custo por venda, pouco volume</div></div>
+      <div><div class="lbl">Fora do teste</div><div style="color:var(--ink);margin-top:4px">Emagrecimento amplo</div><div class="note">custo/venda 65% acima da meta no histórico</div></div>
+    </div>
+    <div class="row" style="margin-top:14px;justify-content:flex-end;gap:8px"><span class="btn">Salvar plano</span><span class="btn p">Levar para o criador de campanhas</span></div>
+  </div>
+</section>
+
+</main>
+</div>
+<div class="badge-demo">Maquete · dados de exemplo</div>
+<script>
+const s=(new URLSearchParams(location.search).get('s'))||'all';
+document.querySelectorAll('.screen').forEach(e=>{ if(s==='all'||e.id==='s'+s) e.classList.add('show'); if(s==='all') e.style.marginBottom='64px'; });
+</script>
+</body>
+</html>

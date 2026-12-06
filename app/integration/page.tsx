@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Copy, Check, Code, ArrowLeft, Zap, Calendar,
   Globe, Store, AlertCircle, Sun, Moon, Link2, Tv2, Key, Eye, EyeOff, Save, CheckCircle2, 
-  LayoutGrid, Target, Package, Settings, LogOut, Sparkles, Send, Route, CreditCard
+  LayoutGrid, Target, Package, Settings, LogOut, Sparkles, Send, Route, CreditCard, TextSearch
 } from 'lucide-react';
 import Link from 'next/link';
 import { TelegramCard } from './TelegramCard';
@@ -729,6 +729,7 @@ ${commonFunctions}`;
     { href: '/planning', Icon: Target, label: 'Metas', short: 'Metas' },
     { href: '/products', Icon: Package, label: 'Campanhas', short: 'Campanhas' },
     { href: '/analise-ia', Icon: Sparkles, label: 'Análise de IA', short: 'Análise IA' },
+    { href: '/termos-de-pesquisa', Icon: TextSearch, label: 'Termos', short: 'Termos' },
     { href: '/rastreamento', Icon: Route, label: 'Rastreamento', short: 'Rastreio' },
     { href: '/integration', Icon: Settings, label: 'Integração', short: 'Integração' },
   ];
@@ -959,7 +960,7 @@ ${commonFunctions}`;
       {/* BOTTOM NAV */}
       <nav className="fixed bottom-0 inset-x-0 md:hidden z-40 border-t border-line bg-canvas/95 backdrop-blur-md">
         <div className="flex justify-around items-center px-2 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {NAV.map(({ href, Icon, short }) => {
+          {NAV.filter(n => n.href !== '/termos-de-pesquisa').map(({ href, Icon, short }) => {
             const active = href === '/integration';
             return (
               <Link key={href} href={href}

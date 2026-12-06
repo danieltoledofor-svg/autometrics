@@ -8,7 +8,7 @@ import { supabaseAdmin, appUrl } from '@/lib/googleAds/server';
  * Sem OPENROUTER_API_KEY a análise segue só com os números e os textos padrão.
  */
 
-export type AiFunction = 'leitura' | 'pagina' | 'padroes' | 'recursos' | 'audio';
+export type AiFunction = 'leitura' | 'pagina' | 'padroes' | 'recursos' | 'audio' | 'termos';
 
 /**
  * Padrão barato de cada função; o dono troca em /ia sem precisar publicar.
@@ -22,6 +22,7 @@ export const DEFAULT_MODELS: Record<AiFunction, string> = {
   recursos: process.env.AI_MODEL_RECURSOS || 'google/gemini-3.8-flash',
   // Precisa ser um modelo que ouve áudio (Gemini); os de texto puro não servem aqui.
   audio: process.env.AI_MODEL_AUDIO || 'google/gemini-3.5-flash-lite',
+  termos: process.env.AI_MODEL_TERMOS || 'deepseek/deepseek-v4.1-flash',
 };
 
 export const FUNCTION_LABELS: Record<AiFunction, { label: string; when: string }> = {
@@ -30,6 +31,7 @@ export const FUNCTION_LABELS: Record<AiFunction, { label: string; when: string }
   padroes: { label: 'Análise de IA (leitura do grupo e perguntas)', when: 'só quando o usuário pede a leitura ou faz uma pergunta na tela Análise de IA' },
   recursos: { label: 'Títulos, descrições, sitelinks e frases de destaque', when: 'só quando o usuário pede os recursos ao criar uma campanha' },
   audio: { label: 'Áudio virando texto (precisa ser um modelo que ouve áudio, como o Gemini)', when: 'só quando o usuário grava um áudio numa caixa de pergunta ou de regra' },
+  termos: { label: 'Termos de pesquisa (leitura do nicho, mercado, plano de teste e tradução)', when: 'só quando o usuário pede na aba Termos; a tradução, quando aparece termo em escrita de símbolos' },
 };
 
 export const aiEnabled = () => !!process.env.OPENROUTER_API_KEY;
@@ -73,6 +75,8 @@ export interface AiCall {
   temperature?: number;
   /** Áudio junto da mensagem, em base64 (só modelos que ouvem áudio). */
   audio?: { data: string; format: 'wav' };
+  /** Recebe o modelo e o custo em dólar da chamada que deu certo (para mostrar o custo na tela). */
+  onUsage?: (u: { model: string; cost: number }) => void;
 }
 
 /**
@@ -140,6 +144,7 @@ async function askOnce<T>(call: AiCall, maxTokens: number, lastTry: boolean): Pr
     }
     if (!parsed) throw new Detail('A IA respondeu fora do formato esperado. Tente de novo.', content);
     await logUsage(call, model, usage, true, null);
+    call.onUsage?.({ model, cost: Number(usage.cost) || 0 });
     return parsed as T;
   } catch (e: any) {
     const seen = e instanceof Detail ? ` · ${e.content.length} caracteres, começo: ${JSON.stringify(e.content.slice(0, 160))}, fim: ${JSON.stringify(e.content.slice(-60))}` : '';

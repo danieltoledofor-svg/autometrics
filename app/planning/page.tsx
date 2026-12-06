@@ -5,7 +5,7 @@ import {
   Target, TrendingUp, Calendar as CalIcon, Edit2, Plus, Trash2,
   Sun, Moon, ChevronDown, ChevronRight, Save, DollarSign, AlertCircle,
   Briefcase, Globe, LayoutGrid, LogOut, Package, FileText, Settings, ArrowLeft,
-  Calendar, ChevronUp, SlidersHorizontal, X, Sparkles, Route
+  Calendar, ChevronUp, SlidersHorizontal, X, Sparkles, Route, TextSearch
 } from 'lucide-react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Line
@@ -723,6 +723,7 @@ export default function PlanningPage() {
     { href: '/planning', Icon: Target, label: 'Metas', short: 'Metas' },
     { href: '/products', Icon: Package, label: 'Campanhas', short: 'Campanhas' },
     { href: '/analise-ia', Icon: Sparkles, label: 'Análise de IA', short: 'Análise IA' },
+    { href: '/termos-de-pesquisa', Icon: TextSearch, label: 'Termos', short: 'Termos' },
     { href: '/rastreamento', Icon: Route, label: 'Rastreamento', short: 'Rastreio' },
     { href: '/integration', Icon: Settings, label: 'Integração', short: 'Integração' },
   ];
@@ -1371,7 +1372,7 @@ export default function PlanningPage() {
       {/* BOTTOM NAV */}
       <nav className="fixed bottom-0 inset-x-0 md:hidden z-40 border-t border-line bg-canvas/95 backdrop-blur-md">
         <div className="flex justify-around items-center px-2 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {NAV_ITEMS.map(({ href, Icon, short }) => {
+          {NAV_ITEMS.filter(n => n.href !== '/termos-de-pesquisa').map(({ href, Icon, short }) => {
             const active = href === '/planning';
             return (
               <Link key={href} href={href} aria-current={active ? 'page' : undefined}
