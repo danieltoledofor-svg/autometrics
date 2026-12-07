@@ -5,7 +5,7 @@ import { jevEnabled } from '@/lib/ai/jev';
 import { addDays } from '@/lib/analysis/compute';
 import { byArea, classify, listRows, loadAreas, loadBase, mapPoints, summary, suggestAreas, type Base, type PeriodDays, type TermRow } from '@/lib/terms/compute';
 import { campaignsByNiche, categoryReady, forgetCampaigns, GROUPS, isGroup, loadNiches, scopeReady } from '@/lib/terms/niches';
-import { apifyEnabled, checkRuns, competitionSummary, COUNTRIES, isCountry, isLang, LANGS, marketSummary, MAX_COUNTRIES, MAX_QUERIES, scopeOf, SOURCES, startCollect, TIKTOK_CATS, type Source } from '@/lib/terms/market';
+import { ANUNCIOS_WORDS, apifyEnabled, checkRuns, competitionSummary, COUNTRIES, isCountry, isLang, LANGS, marketSummary, MAX_COUNTRIES, MAX_QUERIES, scopeOf, SOURCES, startCollect, TIKTOK_CATS, type Source } from '@/lib/terms/market';
 import { jevTerms, lastReading, marketCross, nicheReading, testedOf, testPlan, translateMissing, translationsFor } from '@/lib/terms/ai';
 import { familyKey, hasSymbols, norm, words } from '@/lib/terms/text';
 import { detectTrends } from '@/lib/terms/trends';
@@ -303,7 +303,7 @@ export async function POST(request: Request) {
         const sc = scopeOf(n);
         if (body.source === 'anuncios' || body.source === 'transparencia') {
           const src = body.source as Source;
-          const r = await startCollect(user.id, n.id, [src], cleanList(body.queries, MAX_QUERIES[src]), sc);
+          const r = await startCollect(user.id, n.id, [src], cleanList(body.queries, src === 'anuncios' ? ANUNCIOS_WORDS : MAX_QUERIES[src]), sc);
           if (!r.started.length) return fail(r.errors[0] || 'A coleta não começou.');
           return NextResponse.json(r);
         }

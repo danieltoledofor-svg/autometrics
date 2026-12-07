@@ -6,12 +6,14 @@ import { isStop, words } from './text';
  *
  * Assuntos: Google Trends, Reddit, X (Twitter), TikTok e Amazon.
  * Concorrência no Google:
- *   anuncios      = a página de resultados do Google (EUA, computador) de cada
- *                   palavra, com os anúncios pagos: quantos anunciantes há agora;
+ *   anuncios      = os anúncios pagos que o Google mostra para cada palavra
+ *                   (celular, no país e língua do nicho): quem anuncia agora;
  *   transparencia = Central de Transparência de Anúncios do Google, pelo site do
  *                   anunciante: quantos anúncios de pesquisa e há quanto tempo.
  *                   (A busca de lá acha anunciante por nome ou site, não pela
- *                   palavra que a pessoa digita; por isso as duas andam juntas.)
+ *                   palavra que a pessoa digita. Por isso, quando a leitura das
+ *                   palavras termina, os maiores anunciantes que apareceram vão
+ *                   sozinhos para o Transparency: followTransparency.)
  *
  * Cada fonte é um "ator" da Apify, que roda na conta do dono do Autometrics
  * (APIFY_TOKEN). A coleta começa sem esperar (POST /v2/actors/:id/runs) e fica
@@ -33,10 +35,12 @@ export const SOURCE_PT: Record<Source, string> = { trends: 'Google Trends', tikt
 
 const API = 'https://api.apify.com/v2';
 /** Teto de gasto de cada coleta, em dólar. */
-const MAX_USD: Record<Source, number> = { trends: 0.3, tiktok_tags: 0.3, reddit: 0.3, x: 0.15, tiktok: 0.4, amazon: 0.4, anuncios: 0.5, transparencia: 0.1 };
+const MAX_USD: Record<Source, number> = { trends: 0.3, tiktok_tags: 0.3, reddit: 0.3, x: 0.15, tiktok: 0.4, amazon: 0.4, anuncios: 0.15, transparencia: 0.1 };
 // (O coletor do Google não aceita teto abaixo de US$ 0,50; o gasto real fica em ~US$ 0,011 por palavra.)
 /** Quantas buscas cada fonte aceita numa coleta. */
-export const MAX_QUERIES: Record<Source, number> = { trends: 5, tiktok_tags: 1, reddit: 3, x: 3, tiktok: 3, amazon: 3, anuncios: 15, transparencia: 1 };
+export const MAX_QUERIES: Record<Source, number> = { trends: 5, tiktok_tags: 1, reddit: 3, x: 3, tiktok: 3, amazon: 3, anuncios: 3, transparencia: 1 }
+/** Palavras por pedido de "quem anuncia": o plano grátis da Apify lê 3 por coleta, então viram até 3 coletas por país. */
+export const ANUNCIOS_WORDS = 9;;
 
 export const apifyEnabled = () => !!process.env.APIFY_TOKEN;
 
@@ -115,13 +119,12 @@ const SPECS: Record<Source, Spec> = {
     actor: 'apidojo~tweet-scraper', maxItems: 150,
     input: (q, c) => ({ searchTerms: q.slice(0, 3), sort: 'Top', tweetLanguage: c.lang, maxItems: 150, includeSearchTerms: true }),
   },
-  // Página de resultados do Google com o adicional de anúncios: ~US$ 0,011 por palavra.
+  // Anúncios pagos da página do Google, no celular (onde o Google mais mostra anúncio a coletor):
+  // US$ 0,012 por anúncio achado; palavra sem anúncio não custa. No plano grátis: 3 palavras e
+  // 10 anúncios por coleta. Cada leitura é uma foto do leilão (muitas vezes vem sem anúncio).
   anuncios: {
-    actor: 'apify~google-search-scraper', maxItems: 15,
-    input: (q, c) => ({
-      queries: q.slice(0, 15).join('\n'), maxPagesPerQuery: 1, focusOnPaidAds: true, countryCode: (c.country || 'US').toLowerCase(), searchLanguage: c.lang, languageCode: c.lang,
-      mobileResults: false, saveHtml: false, saveHtmlToKeyValueStore: false, includeIcons: false, includeUnfilteredResults: false,
-    }),
+    actor: 'khadinakbar~google-ads-scraper', maxItems: 10,
+    input: (q, c) => ({ queries: q.slice(0, 3), countryCode: (c.country || 'US').toLowerCase(), languageCode: c.lang, device: 'mobile', maxAdsPerQuery: 3, maxPagesPerQuery: 1, includeBottomAds: true }),
   },
   // Central de Transparência pelo site do anunciante, só anúncios de pesquisa nos EUA: US$ 0,0015 por anúncio.
   transparencia: {
@@ -218,11 +221,17 @@ export async function startCollect(userId: string, nicheId: string, sources: Sou
   for (const src of sources) {
     const countries = PER_COUNTRY.includes(src) ? sc.countries.filter(c => src !== 'tiktok_tags' || TIKTOK_TAG_COUNTRIES.has(c)) : [null];
     if (!countries.length) { errors.push(`${SOURCE_PT[src]}: o TikTok não tem lista de alta para ${sc.countries.join(', ')}.`); continue; }
+    // "Quem anuncia": 3 palavras por coleta (limite do plano grátis).
+    const batches = src === 'tiktok_tags' ? [[sc.tiktok]]
+      : src === 'anuncios' ? Array.from({ length: Math.ceil(Math.min(queries.length, ANUNCIOS_WORDS) / 3) }, (_, i) => queries.slice(i * 3, i * 3 + 3))
+      : [queries];
     for (const country of countries) {
-      try {
-        await startRun(userId, nicheId, src, src === 'tiktok_tags' ? [sc.tiktok] : queries, { country, lang: sc.lang });
-        started.push(country ? `${SOURCE_PT[src]} (${country})` : SOURCE_PT[src]);
-      } catch (e: any) { errors.push(`${SOURCE_PT[src]}${country ? ` (${country})` : ''}: ${e.message}`); }
+      let ok = 0;
+      for (const q of batches) {
+        try { await startRun(userId, nicheId, src, q, { country, lang: sc.lang }); ok++; }
+        catch (e: any) { errors.push(`${SOURCE_PT[src]}${country ? ` (${country})` : ''}: ${e.message}`); }
+      }
+      if (ok) started.push(`${SOURCE_PT[src]}${country ? ` (${country})` : ''}${batches.length > 1 ? ` · ${ok} coletas` : ''}`);
     }
   }
   return { started, errors };
@@ -234,7 +243,7 @@ export async function checkRuns(opts: { nicheId?: string; deadline?: number } = 
   const db = supabaseAdmin();
   // Primeiro as que estão rodando (liberam vaga), depois as da fila.
   const runs = (await selectRuns(cols => {
-    let q = db.from('term_market_runs').select(`${cols}, niche_id, apify_run_id`).in('status', ['rodando', 'fila']).order('started_at').limit(30);
+    let q = db.from('term_market_runs').select(`${cols}, niche_id, apify_run_id`).in('status', ['rodando', 'fila', 'iniciando', 'salvando']).order('started_at').limit(30);
     if (opts.nicheId) q = q.eq('niche_id', opts.nicheId);
     return q;
   })).sort((a, b) => (a.status === 'fila' ? 1 : 0) - (b.status === 'fila' ? 1 : 0));
@@ -242,12 +251,21 @@ export async function checkRuns(opts: { nicheId?: string; deadline?: number } = 
   for (const r of runs || []) {
     if (opts.deadline && Date.now() > opts.deadline) break;
     checked++;
+    // Pega por outra conferência: só vira erro se ficou presa (o servidor caiu no meio).
+    if (r.status === 'iniciando' || r.status === 'salvando') {
+      if (Date.now() - new Date(r.started_at).getTime() > 60 * 60 * 1000) await db.from('term_market_runs').update({ status: 'erro', error: 'A coleta travou ao salvar. Colete de novo.', finished_at: new Date().toISOString() }).eq('id', r.id).eq('status', r.status);
+      continue;
+    }
     if (r.status === 'fila') {
       if (busy) continue;
+      // Pega a coleta da fila antes de mandar (a tela e o agendador conferem ao mesmo tempo: só um manda).
+      const { data: mine } = await db.from('term_market_runs').update({ status: 'iniciando' }).eq('id', r.id).eq('status', 'fila').select('id');
+      if (!mine?.length) continue;
       try { await launch({ id: r.id, source: r.source as Source, queries: r.queries || [], country: r.country ?? null, lang: r.lang || 'en' }); }
       catch (e: any) {
         if (e.message === BUSY_PT) {
           busy = true;
+          await db.from('term_market_runs').update({ status: 'fila' }).eq('id', r.id);
           if (Date.now() - new Date(r.started_at).getTime() > 3 * 3600 * 1000) await db.from('term_market_runs').update({ status: 'erro', error: 'Ficou mais de 3 horas na fila da Apify.', finished_at: new Date().toISOString() }).eq('id', r.id);
         } else await db.from('term_market_runs').update({ status: 'erro', error: e.message, finished_at: new Date().toISOString() }).eq('id', r.id);
       }
@@ -261,10 +279,16 @@ export async function checkRuns(opts: { nicheId?: string; deadline?: number } = 
         continue;
       }
       if (run.status !== 'SUCCEEDED') throw new Error(run.status === 'TIMED-OUT' ? 'A coleta passou do tempo na Apify.' : `A coleta falhou na Apify${run.statusMessage ? `: ${cut(run.statusMessage, 160)}` : '.'}`);
+      // Pega a coleta antes de salvar: se a tela e o agendador chegam juntos, só um salva os itens.
+      const { data: mine } = await db.from('term_market_runs').update({ status: 'salvando' }).eq('id', r.id).eq('status', 'rodando').select('id');
+      if (!mine?.length) continue;
       const items = await apify(`/datasets/${run.defaultDatasetId}/items?clean=true&format=json&limit=300`);
-      const rows = (Array.isArray(items) ? items : []).map((it: any) => normalize(r.source as Source, it, r.queries || [])).filter(Boolean).map((x: any) => ({ ...x, run_id: r.id, niche_id: r.niche_id, source: r.source }));
+      let rows = (Array.isArray(items) ? items : []).map((it: any) => normalize(r.source as Source, it, r.queries || [])).filter(Boolean);
+      if (r.source === 'anuncios') rows = adsByKeyword(rows, r.queries || []);
+      rows = rows.map((x: any) => ({ ...x, run_id: r.id, niche_id: r.niche_id, source: r.source }));
       if (rows.length) await db.from('term_market_items').insert(rows);
       await db.from('term_market_runs').update({ status: 'pronta', items: rows.length, cost_usd: Number(run.usageTotalUsd) || null, finished_at: new Date().toISOString() }).eq('id', r.id);
+      if (r.source === 'anuncios') await followTransparency(r, rows).catch(() => null);
     } catch (e: any) {
       await db.from('term_market_runs').update({ status: 'erro', error: e.message, finished_at: new Date().toISOString() }).eq('id', r.id);
     }
@@ -294,6 +318,49 @@ export const domainOf = (v: any) => {
 };
 const iso = (v: any) => { if (!v) return null; const d = typeof v === 'number' ? new Date(v * (v < 1e12 ? 1000 : 1)) : new Date(v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
 
+/** Anúncios achados → uma linha por palavra (também as que ficaram sem anúncio: zero anunciantes é informação). */
+export function adsByKeyword(rows: any[], queries: string[]) {
+  const by = new Map<string, any[]>(queries.map(q => [q.toLowerCase(), []]));
+  const name = new Map(queries.map(q => [q.toLowerCase(), q]));
+  for (const x of rows) {
+    const k = String(x.query).toLowerCase();
+    if (!by.has(k)) { by.set(k, []); name.set(k, x.query); }
+    by.get(k)!.push(x.ad);
+  }
+  return [...by].map(([k, ads]) => ({
+    query: name.get(k), title: name.get(k), url: null, posted_at: null,
+    metrics: { ads, advertisers: new Set(ads.map(a => a.domain || a.advertiser)).size, products: 0, device: 'MOBILE' },
+  }));
+}
+
+/** Lojas e plataformas enormes: o Transparency delas tem milhares de anúncios de tudo e não diz nada do nicho. */
+const GIANTS = /(^|\.)(amazon|walmart|target|ebay|etsy|aliexpress|temu|shein|homedepot|lowes|bestbuy|costco|wayfair|google|youtube|facebook|apple|microsoft)\./;
+/** Quantos anunciantes de cada leitura de palavras vão sozinhos para o Transparency. */
+export const FOLLOW_MAX = 5;
+
+/**
+ * Depois de ler quem anuncia nas palavras: os maiores anunciantes (os que
+ * aparecem em mais palavras e mais no topo) vão para o Ads Transparency, no
+ * mesmo país, menos os já lidos nos últimos 7 dias.
+ */
+async function followTransparency(r: any, rows: any[]) {
+  const country = r.country || 'US';
+  const score = new Map<string, number>();
+  for (const k of rows) for (const a of k.metrics?.ads || []) {
+    if (!a.domain || GIANTS.test(a.domain)) continue;
+    score.set(a.domain, (score.get(a.domain) || 0) + 10 + (a.position === 1 ? 3 : a.position ? 1 : 0));
+  }
+  if (!score.size) return;
+  const db = supabaseAdmin();
+  const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+  const recent = await selectRuns(cols => db.from('term_market_runs').select(cols).eq('niche_id', r.niche_id).eq('source', 'transparencia').in('status', ['pronta', 'rodando', 'fila', 'iniciando', 'salvando']).gte('started_at', weekAgo));
+  const done = new Set(recent.filter(x => (runCountry(x) || 'US') === country).map(x => domainOf(x.queries?.[0])));
+  const pick = [...score].sort((a, b) => b[1] - a[1]).map(([d]) => d).filter(d => !done.has(d)).slice(0, FOLLOW_MAX);
+  const { data: run } = await db.from('term_market_runs').select('user_id').eq('id', r.id).single();
+  if (!run) return;
+  for (const d of pick) await startRun(run.user_id, r.niche_id, 'transparencia', [d], { country, lang: r.lang || 'en' }).catch(() => null);
+}
+
 /** O que importa de cada item, por fonte. */
 export function normalize(source: Source, it: any, queries: string[]): any | null {
   if (!it || it.errorCode || it.error) return null;
@@ -313,14 +380,14 @@ export function normalize(source: Source, it: any, queries: string[]): any | nul
     };
   }
   if (source === 'anuncios') {
-    const term = String(it.searchQuery?.term || '').trim();
-    if (!term) return null;
-    const ads = (it.paidResults || []).map((a: any) => ({
-      title: cut(a.title, 120), domain: domainOf(a.url) || domainOf(a.displayedUrl), url: a.url || null, shown: cut(a.displayedUrl, 80), text: cut(a.description, 200), position: num(a.adPosition) || null,
-    })).filter((a: any) => a.domain);
+    // Um item por anúncio; checkRuns junta por palavra (adsByKeyword).
+    if (it.recordType && it.recordType !== 'ad') return null;
+    const own = (v: any) => { const d = domainOf(v); return d && !/(^|\.)google\./.test(d) ? d : ''; };
+    const domain = own(it.advertiserDomain) || own(it.displayUrl) || own(it.finalUrl);
+    if (!it.query || (!domain && !it.advertiser)) return null;
     return {
-      query: term, title: term, url: null, posted_at: null,
-      metrics: { ads, advertisers: new Set(ads.map((a: any) => a.domain)).size, products: (it.paidProducts || []).length, device: it.searchQuery?.device || 'DESKTOP' },
+      query: String(it.query), title: cut(it.title, 120), url: null, posted_at: null,
+      ad: { title: cut(it.title, 120), domain: domain || null, advertiser: cut(it.advertiser, 80) || null, url: String(it.finalUrl || '').split('?')[0] || null, shown: cut(it.displayUrl, 80), text: cut(it.description, 200), position: it.position === 'top' ? num(it.rankInBlock) || null : null, block: it.position || null },
     };
   }
   if (source === 'transparencia') {
@@ -393,7 +460,7 @@ export async function latestRuns(nicheId: string, userId: string, sc: Scope) {
 export async function marketSummary(nicheId: string, userId: string, sc: Scope) {
   const db = supabaseAdmin();
   const { runs, latest } = await latestRuns(nicheId, userId, sc);
-  const open = runs.filter(r => r.status === 'rodando' || r.status === 'fila');
+  const open = runs.filter(r => ['rodando', 'fila', 'iniciando', 'salvando'].includes(r.status));
   // Só o erro que ainda vale: uma coleta da mesma fonte (e país) que deu certo depois apaga o aviso.
   const same = (a: any, b: any) => a.source === b.source && runCountry(a) === runCountry(b);
   const errors = runs.filter(r => r.status === 'erro' && inScope(r, sc) && !runs.some(o => same(o, r) && o.status === 'pronta' && o.started_at > r.started_at)).slice(0, 4);
@@ -517,7 +584,7 @@ export async function competitionSummary(nicheId: string) {
   const db = supabaseAdmin();
   const since = new Date(Date.now() - 60 * 24 * 3600 * 1000).toISOString();
   const runs = await selectRuns(cols => db.from('term_market_runs').select(cols)
-    .eq('niche_id', nicheId).in('source', ['anuncios', 'transparencia']).eq('status', 'pronta').gte('started_at', since).order('started_at', { ascending: false }).limit(60));
+    .eq('niche_id', nicheId).in('source', ['anuncios', 'transparencia']).eq('status', 'pronta').gte('started_at', since).order('started_at', { ascending: false }).limit(200));
   const countryOf = new Map(runs.map(r => [r.id, runCountry(r) || 'US']));
   const ids = runs.map(r => r.id);
   const when = new Map(runs.map(r => [r.id, r.finished_at || r.started_at]));
@@ -525,21 +592,48 @@ export async function competitionSummary(nicheId: string) {
   const order = new Map(ids.map((id, i) => [id, i]));
   const sorted = [...(items || [])].sort((a, b) => (order.get(a.run_id) ?? 0) - (order.get(b.run_id) ?? 0));
 
-  // Palavras: fica a leitura mais nova de cada uma.
+  // Palavras: cada leitura é uma foto do leilão (muitas vêm sem anúncio), então as dos últimos
+  // 30 dias se somam: quem apareceu, em quantas leituras, e a posição.
+  const since30 = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
   const keywords = new Map<string, any>();
   for (const i of sorted) {
-    if (i.source !== 'anuncios') continue;
-    const k = String(i.query || '').toLowerCase().trim();
-    if (!k || keywords.has(k)) continue;
-    keywords.set(k, { keyword: i.query, at: when.get(i.run_id), advertisers: num(i.metrics?.advertisers), products: num(i.metrics?.products), ads: i.metrics?.ads || [] });
+    if (i.source !== 'anuncios' || !i.query || String(when.get(i.run_id) || '') < since30) continue;
+    const country = countryOf.get(i.run_id) || 'US';
+    const k = `${String(i.query).toLowerCase().trim()}|${country}`;
+    if (!keywords.has(k)) keywords.set(k, { key: k, keyword: i.query, country, at: when.get(i.run_id), readings: 0, with_ads: 0, products: 0, seen: new Map<string, any>() });
+    const kw = keywords.get(k);
+    kw.readings++;
+    // O link de clique do Google (google.com/aclk) não é anunciante: fica o nome dele.
+    const ads: any[] = (i.metrics?.ads || []).map((a: any) => (a.domain && /(^|\.)google\./.test(a.domain) ? { ...a, domain: '' } : a)).filter((a: any) => a.domain || a.advertiser);
+    if (ads.length) kw.with_ads++;
+    kw.products = Math.max(kw.products, num(i.metrics?.products));
+    const once = new Set<string>();
+    for (const a of ads) {
+      const id = a.domain || a.advertiser;
+      if (!id) continue;
+      const cur = kw.seen.get(id) || { ...a, times: 0, best: null as number | null };
+      if (!once.has(id)) { cur.times++; once.add(id); }
+      if (a.position && (!cur.best || a.position < cur.best)) cur.best = a.position;
+      kw.seen.set(id, cur);
+    }
   }
-  // Anunciantes: em quantas palavras aparecem e em que posição.
-  const adv = new Map<string, { domain: string; keywords: string[]; top: number; titles: string[] }>();
+  for (const kw of keywords.values()) {
+    // Na ordem: quem mais apareceu e mais no alto.
+    kw.ads = [...kw.seen.values()].sort((a: any, b: any) => b.times - a.times || (a.best || 9) - (b.best || 9)).map((a: any) => ({ ...a, position: a.best }));
+    kw.advertisers = kw.ads.length;
+    delete kw.seen;
+  }
+  // Anunciantes por país: em quantas palavras aparecem e em que posição.
+  const adv = new Map<string, { key: string; domain: string; name: string | null; country: string; keywords: string[]; top: number; times: number; titles: string[] }>();
   for (const k of keywords.values()) for (const a of k.ads) {
-    if (!adv.has(a.domain)) adv.set(a.domain, { domain: a.domain, keywords: [], top: 0, titles: [] });
-    const x = adv.get(a.domain)!;
+    const id = a.domain || a.advertiser;
+    const key = `${id}|${k.country}`;
+    if (!adv.has(key)) adv.set(key, { key, domain: a.domain || '', name: a.advertiser || null, country: k.country, keywords: [], top: 0, times: 0, titles: [] });
+    const x = adv.get(key)!;
     if (!x.keywords.includes(k.keyword)) x.keywords.push(k.keyword);
     if (a.position === 1) x.top++;
+    x.times += a.times || 1;
+    if (!x.name && a.advertiser) x.name = a.advertiser;
     if (x.titles.length < 3 && a.title && !x.titles.includes(a.title)) x.titles.push(a.title);
   }
   // Transparency: o retrato mais novo de cada site.
@@ -564,9 +658,9 @@ export async function competitionSummary(nicheId: string) {
   }
   const transparency = Object.fromEntries([...transp].map(([d, t]) => [d, { ...t, names: [...t.names].slice(0, 3) }]));
   return {
-    keywords: [...keywords.values()].sort((a, b) => b.advertisers - a.advertisers),
-    advertisers: [...adv.values()].sort((a, b) => b.keywords.length - a.keywords.length || b.top - a.top).slice(0, 30)
-      .map(a => ({ ...a, transparency: transparency[`${a.domain}|US`] || null })),
+    keywords: [...keywords.values()].sort((a, b) => b.advertisers - a.advertisers || b.readings - a.readings),
+    advertisers: [...adv.values()].sort((a, b) => b.keywords.length - a.keywords.length || b.times - a.times || b.top - a.top).slice(0, 40)
+      .map(a => ({ ...a, giant: !!a.domain && GIANTS.test(a.domain), transparency: (a.domain && transparency[`${a.domain}|${a.country}`]) || null })),
     transparency,
   };
 }
