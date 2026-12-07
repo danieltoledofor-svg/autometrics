@@ -6,8 +6,7 @@ import {
   ArrowLeft, Columns, X, ExternalLink, Calendar, Link as LinkIcon,
   PlayCircle, PauseCircle, RefreshCw, FileText, Sun, Moon,
   Video, NotebookPen, Check, BarChart2, TrendingUp, Tv2, Settings2, Globe, BarChart, Hash,
-  SlidersHorizontal, LayoutGrid, Target, Package, Settings, LogOut, AlertTriangle, Layers, Megaphone, KeyRound, ListChecks, Sparkles, Route, Copy, CopyPlus, TextSearch
-} from 'lucide-react';
+  SlidersHorizontal, LayoutGrid, Target, Package, Settings, LogOut, AlertTriangle, Layers, Megaphone, KeyRound, ListChecks, Sparkles, Route, Copy, CopyPlus, TextSearch, FileCode2 } from 'lucide-react';
 import {
   BarChart as RechartsBarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid, Legend
 } from 'recharts';
@@ -15,6 +14,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { applyTheme } from '@/lib/theme';
 import { useDayInput, isValidDay } from '@/lib/useDayInput';
 import Link from 'next/link';
+import { useIsOwner } from '@/lib/useIsOwner';
 import { Logo } from '@/app/components/Logo';
 import { canEdit } from '@/lib/googleAds/editors';
 import { CampaignStatusToggle } from '@/app/components/CampaignStatusToggle';
@@ -153,6 +153,7 @@ const CHANGE_AREAS: Record<string, ChangeArea[]> = {
 };
 
 export default function ProductDetailPage() {
+  const ownerNav = useIsOwner();
   const params = useParams();
   const router = useRouter();
   const productId = typeof params?.id === 'string' ? params.id : '';
@@ -667,6 +668,7 @@ export default function ProductDetailPage() {
             { href: '/analise-ia', icon: <Sparkles size={18} aria-hidden="true" />, label: 'Análise de IA' },
             { href: '/termos-de-pesquisa', icon: <TextSearch size={18} aria-hidden="true" />, label: 'Termos' },
             { href: '/rastreamento', icon: <Route size={18} aria-hidden="true" />, label: 'Rastreamento' },
+            ...(ownerNav ? [{ href: '/paginas', icon: <FileCode2 size={18} aria-hidden="true" />, label: 'Páginas' }] : []),
             { href: '/integration', icon: <Settings size={18} aria-hidden="true" />, label: 'Integração' },
           ].map(item => (
             <Link key={item.href} href={item.href} aria-current={(item as any).active ? 'page' : undefined} className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${(item as any).active ? 'bg-surface-2 text-ink [&>svg]:text-brand-text' : 'text-ink-subtle hover:bg-surface-2 hover:text-ink'}`}>

@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { LayoutGrid, LogOut, Moon, Package, Settings as SettingsIcon, Sparkles, Sun, Target, Route, TextSearch } from 'lucide-react';
+import { LayoutGrid, LogOut, Moon, Package, Settings as SettingsIcon, Sparkles, Sun, Target, Route, TextSearch, FileCode2 } from 'lucide-react';
 import { Inter } from 'next/font/google';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuthGuard } from '@/lib/useAuthGuard';
+import { useIsOwner } from '@/lib/useIsOwner';
 import { applyTheme } from '@/lib/theme';
 import { Logo } from '@/app/components/Logo';
 import { api, cls, ErrorBox, Seg } from './ui';
@@ -29,6 +30,7 @@ const NAV = [
   { href: '/analise-ia', Icon: Sparkles, label: 'Análise de IA', short: 'Análise IA' },
   { href: '/termos-de-pesquisa', Icon: TextSearch, label: 'Termos', short: 'Termos' },
   { href: '/rastreamento', Icon: Route, label: 'Rastreamento', short: 'Rastreio' },
+  { href: '/paginas', Icon: FileCode2, label: 'Páginas', short: 'Páginas', owner: true },
   { href: '/integration', Icon: SettingsIcon, label: 'Integração', short: 'Integração' },
 ];
 const HERE = '/termos-de-pesquisa';
@@ -38,6 +40,7 @@ type View = 'campanhas' | 'mercado' | 'plano' | 'ajustes';
 
 export default function TermsPage() {
   const { authChecked } = useAuthGuard();
+  const ownerNav = useIsOwner();
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [email, setEmail] = useState('');
   const [niches, setNiches] = useState<any[]>([]);
@@ -92,7 +95,7 @@ export default function TermsPage() {
       <aside className="hidden md:flex md:w-60 shrink-0 border-r border-line bg-surface-1 flex-col sticky top-0 h-screen z-20">
         <div className="h-16 flex items-center justify-start px-5 border-b border-line overflow-hidden shrink-0"><Logo /></div>
         <nav className="flex-1 px-3 py-4 space-y-0.5">
-          {NAV.map(({ href, Icon, label }) => (
+          {NAV.filter(n => !('owner' in n) || ownerNav).map(({ href, Icon, label }) => (
             <Link key={href} href={href} aria-current={href === HERE ? 'page' : undefined}
               className={href === HERE ? `${navItem} bg-surface-2 text-ink` : `${navItem} text-ink-subtle hover:bg-surface-2 hover:text-ink`}>
               <Icon size={18} aria-hidden="true" className={href === HERE ? 'text-brand-text' : ''} /> <span>{label}</span>
@@ -168,7 +171,7 @@ export default function TermsPage() {
 
       <nav className="fixed bottom-0 inset-x-0 md:hidden z-40 border-t border-line bg-canvas/95 backdrop-blur-md">
         <div className="flex justify-around items-center px-2 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {NAV.filter(n => n.href !== '/integration').map(({ href, Icon, short }) => (
+          {NAV.filter(n => n.href !== '/integration' && n.href !== '/paginas').map(({ href, Icon, short }) => (
             <Link key={href} href={href} aria-current={href === HERE ? 'page' : undefined}
               className={`flex flex-col items-center gap-1 flex-1 py-1 rounded-lg transition-colors ${href === HERE ? 'text-brand-text' : 'text-ink-subtle'}`}>
               <Icon size={22} aria-hidden="true" /><span className="text-[10px] font-medium">{short}</span>

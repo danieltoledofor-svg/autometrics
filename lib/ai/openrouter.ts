@@ -8,7 +8,7 @@ import { supabaseAdmin, appUrl } from '@/lib/googleAds/server';
  * Sem OPENROUTER_API_KEY a análise segue só com os números e os textos padrão.
  */
 
-export type AiFunction = 'leitura' | 'pagina' | 'padroes' | 'recursos' | 'audio' | 'termos';
+export type AiFunction = 'leitura' | 'pagina' | 'padroes' | 'recursos' | 'audio' | 'termos' | 'paginas';
 
 /**
  * Padrão barato de cada função; o dono troca em /ia sem precisar publicar.
@@ -23,6 +23,7 @@ export const DEFAULT_MODELS: Record<AiFunction, string> = {
   // Precisa ser um modelo que ouve áudio (Gemini); os de texto puro não servem aqui.
   audio: process.env.AI_MODEL_AUDIO || 'google/gemini-3.5-flash-lite',
   termos: process.env.AI_MODEL_TERMOS || 'deepseek/deepseek-v4.1-flash',
+  paginas: process.env.AI_MODEL_PAGINAS || 'x-ai/grok-4.7',
 };
 
 export const FUNCTION_LABELS: Record<AiFunction, { label: string; when: string }> = {
@@ -32,6 +33,7 @@ export const FUNCTION_LABELS: Record<AiFunction, { label: string; when: string }
   recursos: { label: 'Títulos, descrições, sitelinks e frases de destaque', when: 'só quando o usuário pede os recursos ao criar uma campanha' },
   audio: { label: 'Áudio virando texto (precisa ser um modelo que ouve áudio, como o Gemini)', when: 'só quando o usuário grava um áudio numa caixa de pergunta ou de regra' },
   termos: { label: 'Termos de pesquisa (leitura do nicho, mercado, plano de teste e tradução)', when: 'só quando o usuário pede na aba Termos; a tradução, quando aparece termo em escrita de símbolos' },
+  paginas: { label: 'Páginas (bridge, VSL e advertorial): IA padrão da escrita', when: 'só quando o dono pede uma página na aba Páginas; lá ele também escolhe outra IA na hora' },
 };
 
 export const aiEnabled = () => !!process.env.OPENROUTER_API_KEY;
@@ -50,17 +52,7 @@ export function clearModelCache() {
   modelCache = null;
 }
 
-/**
- * Dono do Autometrics: uma conta só, fixa no código. É a única que abre o
- * painel de consumo e troca o modelo de cada função — modelo caro escolhido
- * por engano (ou por outra pessoa) vira gasto na hora. Não vem de variável
- * de ambiente de propósito: ninguém mais entra na lista sem mudar o código.
- */
-const OWNER_EMAIL = 'dcalmeida431@gmail.com';
-
-export function isOwner(email?: string | null): boolean {
-  return !!email && email.trim().toLowerCase() === OWNER_EMAIL;
-}
+export { isOwner } from '@/lib/owner';
 
 export interface AiCall {
   fn: AiFunction;
@@ -187,4 +179,82 @@ async function logUsage(call: AiCall, model: string, usage: any, ok: boolean, er
     error,
   });
   if (dbError) console.warn('[ia] consumo não registrado:', dbError.message);
+}
+
+export interface AiTextCall {
+  fn: AiFunction;
+  userId: string;
+  system: string;
+  user: string;
+  /** IAs na ordem de tentativa: a primeira é a principal, as outras só entram se ela falhar. */
+  models: string[];
+  maxTokens?: number;
+  temperature?: number;
+}
+
+/**
+ * Pede texto livre (uma página HTML inteira, por exemplo). Páginas não cabem
+ * bem dentro de JSON: a IA erra as aspas do HTML. Se a IA principal falhar,
+ * tenta a próxima da lista; cada tentativa fica registrada em ai_usage.
+ */
+export async function askText(call: AiTextCall): Promise<{ text: string; model: string; cost: number; finish: string }> {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) throw new Error('OPENROUTER_API_KEY não configurada');
+  const models = call.models.filter((m, i, l) => m && l.indexOf(m) === i);
+  let last: Error = new Error('Nenhuma IA escolhida.');
+  for (const model of models) {
+    const started = Date.now();
+    let usage: any = {};
+    const log = { fn: call.fn, userId: call.userId, system: '', user: '' } as AiCall;
+    try {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': appUrl(),
+          'X-Title': 'Autometrics',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'system', content: call.system }, { role: 'user', content: call.user }],
+          temperature: call.temperature ?? 0.7,
+          max_tokens: call.maxTokens || 16000,
+          usage: { include: true },
+        }),
+        signal: AbortSignal.timeout(300_000),
+      });
+      const body = await res.json().catch(() => ({}));
+      usage = body.usage || {};
+      if (!res.ok) throw new Error(body?.error?.message || `OpenRouter ${res.status}`);
+      const text = String(body.choices?.[0]?.message?.content || '');
+      if (text.trim().length < 50) throw new Error('A IA devolveu uma resposta vazia.');
+      await logUsage(log, model, usage, true, null);
+      return { text, model, cost: Number(usage.cost) || 0, finish: String(body.choices?.[0]?.finish_reason || '') };
+    } catch (e: any) {
+      await logUsage(log, model, usage, false, `${e.message} (${Date.now() - started} ms)`);
+      last = e;
+    }
+  }
+  throw last;
+}
+
+/** Saldo e gasto da chave do OpenRouter (o que aparece em openrouter.ai/settings/credits). */
+export async function openRouterBalance(): Promise<{ credits: number | null; used: number | null; keyLimit: number | null; keyRemaining: number | null; day: number | null; week: number | null; month: number | null } | null> {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) return null;
+  const get = (path: string) => fetch(`https://openrouter.ai/api/v1/${path}`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) })
+    .then(r => (r.ok ? r.json() : null)).catch(() => null);
+  const [credits, keyInfo] = await Promise.all([get('credits'), get('key')]);
+  const num = (v: any) => (v === null || v === undefined || v === '' ? null : Number(v));
+  const k = keyInfo?.data || {};
+  return {
+    credits: num(credits?.data?.total_credits),
+    used: num(credits?.data?.total_usage),
+    keyLimit: num(k.limit),
+    keyRemaining: num(k.limit_remaining),
+    day: num(k.usage_daily),
+    week: num(k.usage_weekly),
+    month: num(k.usage_monthly),
+  };
 }

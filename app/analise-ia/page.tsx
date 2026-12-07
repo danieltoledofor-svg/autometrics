@@ -2,9 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Check, LayoutGrid, Loader2, LogOut, Moon, Package, Send, Settings, Sparkles, Sun, Target, Route, TextSearch } from 'lucide-react';
+import { Check, LayoutGrid, Loader2, LogOut, Moon, Package, Send, Settings, Sparkles, Sun, Target, Route, TextSearch, FileCode2 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuthGuard } from '@/lib/useAuthGuard';
+import { useIsOwner } from '@/lib/useIsOwner';
 import { applyTheme } from '@/lib/theme';
 import { Logo } from '@/app/components/Logo';
 import { MemoryCard } from './MemoryCard';
@@ -35,6 +36,7 @@ const NAV = [
   { href: '/analise-ia', Icon: Sparkles, label: 'Análise de IA', short: 'Análise IA' },
   { href: '/termos-de-pesquisa', Icon: TextSearch, label: 'Termos', short: 'Termos' },
   { href: '/rastreamento', Icon: Route, label: 'Rastreamento', short: 'Rastreio' },
+  { href: '/paginas', Icon: FileCode2, label: 'Páginas', short: 'Páginas', owner: true },
   { href: '/integration', Icon: Settings, label: 'Integração', short: 'Integração' },
 ];
 const MAIN = 'main';
@@ -54,6 +56,7 @@ const qty = (v: number) => (Math.round(v * 10) / 10).toLocaleString('pt-BR');
 
 export default function PatternsPage() {
   const { authChecked } = useAuthGuard();
+  const ownerNav = useIsOwner();
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [tag, setTag] = useState('');
   const [period, setPeriod] = useState('d7');
@@ -260,7 +263,7 @@ export default function PatternsPage() {
           <Logo />
         </div>
         <nav className="flex-1 px-3 py-4 space-y-0.5">
-          {NAV.map(({ href, Icon, label }) => (
+          {NAV.filter(n => !('owner' in n) || ownerNav).map(({ href, Icon, label }) => (
             <Link key={href} href={href} aria-current={href === '/analise-ia' ? 'page' : undefined}
               className={href === '/analise-ia' ? `${navItem} bg-surface-2 text-ink` : `${navItem} text-ink-subtle hover:bg-surface-2 hover:text-ink`}>
               <Icon size={18} aria-hidden="true" className={href === '/analise-ia' ? 'text-brand-text' : ''} /> <span>{label}</span>
@@ -601,7 +604,7 @@ export default function PatternsPage() {
       {/* Menu do celular */}
       <nav className="fixed bottom-0 inset-x-0 md:hidden z-40 border-t border-line bg-canvas/95 backdrop-blur-md">
         <div className="flex justify-around items-center px-2 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {NAV.filter(n => n.href !== '/termos-de-pesquisa').map(({ href, Icon, short }) => {
+          {NAV.filter(n => n.href !== '/termos-de-pesquisa' && n.href !== '/paginas').map(({ href, Icon, short }) => {
             const active = href === '/analise-ia';
             return (
               <Link key={href} href={href}

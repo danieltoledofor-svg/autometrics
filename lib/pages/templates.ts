@@ -1,0 +1,93 @@
+import { SEED_TEXT } from './seeds.generated';
+
+/**
+ * Modelos padrão da aba Páginas: as skills e os prompts do dono, embutidos no
+ * código (lib/pages/seeds/*.md → seeds.generated.ts). Os modelos que ele envia
+ * pela tela ficam em page_templates e entram na mesma lista.
+ */
+
+export type PageKind = 'bridge' | 'vsl' | 'advertorial';
+export const KIND_LABEL: Record<string, string> = {
+  bridge: 'Bridge page', vsl: 'Página da VSL', advertorial: 'Advertorial', ecom: 'E-com', clone: 'Clone', skill: 'Skill de copy',
+};
+
+export interface Template {
+  key: string;
+  kind: PageKind | 'skill' | 'ecom';
+  name: string;
+  description: string;
+  builtIn: boolean;
+  instructions: string;
+  html?: string | null;
+}
+
+const seed = (name: string) => SEED_TEXT[name] || '';
+
+export const BUILT_IN: Template[] = [
+  { key: 'skill-master-copywriter', kind: 'skill', name: 'Master Copywriter (cluster semântico + ganchos)', description: 'Entra em toda página criada: cluster dor + solução, ganchos, Hook → Story → Offer e compliance.', builtIn: true, instructions: seed('skill-master-copywriter') },
+  { key: 'skill-auditoria-copy', kind: 'skill', name: 'Auditoria de copy (escorregador invisível)', description: 'Usada no botão "Auditar copy" de uma página pronta.', builtIn: true, instructions: seed('skill-auditoria-copy') },
+
+  { key: 'bridge-5-secoes', kind: 'bridge', name: 'Bridge de 5 seções', description: 'Hook, diagnóstico interativo, conscientização, causa raiz e storytelling interrompido, com CTA fixo no celular.', builtIn: true, instructions: seed('bridge-5-secoes') },
+  { key: 'bridge-definitivo', kind: 'bridge', name: 'Gerador definitivo de bridge', description: 'Uma bridge de altíssima conversão escolhendo o ângulo (físico, emocional ou social).', builtIn: true, instructions: seed('bridge-definitivo') },
+  { key: 'bridge-gerador', kind: 'bridge', name: 'Bridge clássica (11 seções)', description: 'Header de portal, headline, história, agitação, descoberta, CTA, prova social, cliffhanger e rodapé legal.', builtIn: true, instructions: seed('bridge-gerador') },
+  { key: 'bridge-modelo-pagina', kind: 'bridge', name: 'Bridge de persuasão invisível', description: 'Dor e curiosidade sem revelar a solução: a página só empurra para o vídeo.', builtIn: true, instructions: seed('bridge-modelo-pagina') },
+  { key: 'bridge-hook-subheadline', kind: 'bridge', name: 'Hook + Subheadline + CTA', description: 'Página curta de topo com o gancho casado às palavras-chave e ao início da VSL.', builtIn: true, instructions: seed('bridge-hook-subheadline') },
+  { key: 'bridge-conscientizacao', kind: 'bridge', name: 'Conscientização do problema + CTA', description: 'Identificação intensa e urgência sem falar da solução.', builtIn: true, instructions: seed('bridge-conscientizacao') },
+  { key: 'bridge-mecanismo-oculto', kind: 'bridge', name: 'Mecanismo oculto + CTA', description: 'Revela a razão do problema sem explicar: curiosidade e dor.', builtIn: true, instructions: seed('bridge-mecanismo-oculto') },
+  { key: 'bridge-storytelling', kind: 'bridge', name: 'Storytelling (3 atos) + CTA', description: 'Sofrimento → revelação → esperança, parando antes do final.', builtIn: true, instructions: seed('bridge-storytelling') },
+  { key: 'bridge-lista-sintomas', kind: 'bridge', name: 'Lista de sintomas interativa', description: 'O visitante marca os sintomas e o CTA fica mais urgente a cada marcação.', builtIn: true, instructions: seed('bridge-lista-sintomas') },
+
+  {
+    key: 'vsl-page-creator', kind: 'vsl', name: 'Página da VSL (DTC ou potes na página)', description: 'Player em destaque, comentários, oferta revelada no pitch, back-redirect e exit-intent para o advertorial.', builtIn: true,
+    instructions: `${seed('vsl-page-creator')}\n\n---\n\n# REFERÊNCIA: design-system.md\n\n${seed('vsl-design-system')}\n\n---\n\n# REFERÊNCIA: nicho-avatars.md\n\n${seed('vsl-nicho-avatars')}`,
+  },
+  { key: 'advertorial-backredirect', kind: 'advertorial', name: 'Advertorial do back-redirect', description: 'Artigo jornalístico que reaquece quem saiu da VSL e leva para a OTO, com back-redirect próprio.', builtIn: true, instructions: seed('advertorial-backredirect') },
+];
+
+/** IAs para escrever páginas (todas conferidas no OpenRouter em 07/12/2026). */
+export const PAGE_MODELS = [
+  { id: 'x-ai/grok-4.7', label: 'Grok 4.7', note: 'Padrão: copy de resposta direta mais solta e persuasiva' },
+  { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro', note: 'Bom e barato; é a reserva do Grok' },
+  { id: 'anthropic/claude-sonnet-4.5', label: 'Claude Sonnet 4.5', note: 'Copy mais caprichada e HTML limpo; o mais caro' },
+  { id: 'google/gemini-3.8-flash', label: 'Gemini 3.8 Flash', note: 'O mais barato; bom para testes e ajustes' },
+];
+
+/** Se a IA escolhida falhar, tenta esta. */
+export function fallbackFor(model: string) {
+  return model === 'x-ai/grok-4.7' ? 'deepseek/deepseek-v4-pro' : 'x-ai/grok-4.7';
+}
+
+export const LANGS: Record<string, string> = { en: 'inglês (EUA)', pt: 'português (Brasil)', es: 'espanhol', fr: 'francês', de: 'alemão', it: 'italiano' };
+
+const cap = (s: string | undefined | null, n: number) => (s || '').length > n ? `${(s || '').slice(0, n)}\n[... cortado: ${(s || '').length - n} caracteres a mais]` : (s || '');
+
+/** Instruções do sistema: regras fixas, a skill de copy, as skills extras e o modelo escolhido. */
+export function systemPrompt(t: Template, skills: Template[], lang: string) {
+  return [
+    'Você é o criador de páginas de topo de funil do Autometrics: copywriter sênior de resposta direta e desenvolvedor front-end.',
+    '',
+    '## REGRAS DO SISTEMA (valem acima de qualquer instrução dos modelos abaixo)',
+    '1. Os dados já foram coletados no formulário e vêm na mensagem do usuário. NÃO faça perguntas, não peça confirmação e não ofereça opções para o usuário escolher: tome as decisões e entregue a página final.',
+    '2. Onde um modelo pede "3 versões", "5 variações" ou "o usuário escolhe", escolha você a melhor e entregue UMA página completa. As variações de gancho vão só nas notas.',
+    '3. Formato da resposta, exatamente nesta ordem:',
+    '   a) Notas em português, curtas, em texto simples: o cluster semântico (DOR + LINHA DE SOLUÇÃO), os 5 elementos de congruência quando houver transcrição (mecanismo, personagem, promessa, inimigo, origem), 3 ganchos (dor, curiosidade, quebra de padrão) no idioma da página com tradução, qual gancho foi usado e os avisos de compliance. Se faltar dor OU solução no cluster, dê o alerta da skill de copy.',
+    '   b) Uma linha só com ===HTML===',
+    '   c) O documento HTML completo, começando em <!DOCTYPE html> e terminando em </html>. Nada depois.',
+    `4. Toda a copy da página em ${LANGS[lang] || lang}.`,
+    '5. Arquivo único: CSS no <style>, JavaScript no <script>, só Google Fonts de fora. Mobile-first, sem emojis, sem menu de navegação. Imagens só com URLs fornecidas ou de ui-avatars.com; nunca invente URL de imagem.',
+    '6. Player da VTurb: escreva exatamente {{VTURB_EMBED}} no lugar do player (o sistema troca pelo código do usuário). Não escreva o código da VTurb.',
+    '7. Não coloque scripts de rastreio (pixel, gtag, FlowTracking): o sistema já põe o do Autometrics.',
+    '8. Links: use exatamente as URLs dadas no formulário, sem mudar nada nelas.',
+    '9. Compliance do mercado dos EUA: sem promessa de cura, sem nome de remédio, sem celebridade real sem autorização; rodapé com o aviso da FDA quando for suplemento.',
+    '10. Comentários e depoimentos realistas e específicos, sem exagero.',
+    '',
+    '## SKILL DE COPY (aplique em toda a página)',
+    ...skills.map(s => `### ${s.name}\n\n${cap(s.instructions, 20000)}`),
+    '',
+    `## MODELO DE ESTRUTURA: ${t.name}`,
+    cap(t.instructions, 45000) || '(sem instruções em texto: siga a estrutura HTML de referência)',
+    ...(t.html ? ['', '## ESTRUTURA HTML DE REFERÊNCIA', 'Copie o layout, a ordem das seções, as classes, o CSS e os scripts desta página. Troque toda a copy pela do produto novo, seguindo a skill de copy. Mantenha a mesma qualidade visual.', '```html', cap(t.html, 60000), '```'] : []),
+  ].join('\n');
+}
+
+export const AUDIT_FORMAT = 'Responda em português, em markdown curto: nota de 0 a 10, os erros mais graves primeiro (com o trecho da página), e para cada um a correção pronta para colar. Termine com 3 ganchos alternativos (dor, curiosidade, quebra de padrão).';

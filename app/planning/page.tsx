@@ -5,8 +5,7 @@ import {
   Target, TrendingUp, Calendar as CalIcon, Edit2, Plus, Trash2,
   Sun, Moon, ChevronDown, ChevronRight, Save, DollarSign, AlertCircle,
   Briefcase, Globe, LayoutGrid, LogOut, Package, FileText, Settings, ArrowLeft,
-  Calendar, ChevronUp, SlidersHorizontal, X, Sparkles, Route, TextSearch
-} from 'lucide-react';
+  Calendar, ChevronUp, SlidersHorizontal, X, Sparkles, Route, TextSearch, FileCode2 } from 'lucide-react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Line
 } from 'recharts';
@@ -14,6 +13,7 @@ import { supabase } from '@/lib/supabaseClient';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthGuard } from '@/lib/useAuthGuard';
+import { useIsOwner } from '@/lib/useIsOwner';
 import { applyTheme } from '@/lib/theme';
 import { useDayInput, isValidDay, safeDay } from '@/lib/useDayInput';
 import { Logo } from '@/app/components/Logo';
@@ -93,6 +93,7 @@ export default function PlanningPage() {
   const drePrefs = useTablePrefs('planning_dre');
   const router = useRouter();
   const { authChecked } = useAuthGuard();
+  const ownerNav = useIsOwner();
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<any>(null);
   
@@ -725,6 +726,7 @@ export default function PlanningPage() {
     { href: '/analise-ia', Icon: Sparkles, label: 'Análise de IA', short: 'Análise IA' },
     { href: '/termos-de-pesquisa', Icon: TextSearch, label: 'Termos', short: 'Termos' },
     { href: '/rastreamento', Icon: Route, label: 'Rastreamento', short: 'Rastreio' },
+    { href: '/paginas', Icon: FileCode2, label: 'Páginas', short: 'Páginas', owner: true },
     { href: '/integration', Icon: Settings, label: 'Integração', short: 'Integração' },
   ];
 
@@ -787,7 +789,7 @@ export default function PlanningPage() {
           <Logo />
         </div>
         <nav className="flex-1 px-3 py-4 space-y-0.5">
-          {NAV_ITEMS.map(({ href, Icon, label: l }) => href === '/planning' ? (
+          {NAV_ITEMS.filter(n => !('owner' in n) || ownerNav).map(({ href, Icon, label: l }) => href === '/planning' ? (
             <Link key={href} href={href} aria-current="page" className={`${navItem} bg-surface-2 text-ink`}>
               <Icon size={18} aria-hidden="true" className="text-brand-text" /> <span>{l}</span>
             </Link>
@@ -1372,7 +1374,7 @@ export default function PlanningPage() {
       {/* BOTTOM NAV */}
       <nav className="fixed bottom-0 inset-x-0 md:hidden z-40 border-t border-line bg-canvas/95 backdrop-blur-md">
         <div className="flex justify-around items-center px-2 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {NAV_ITEMS.filter(n => n.href !== '/termos-de-pesquisa').map(({ href, Icon, short }) => {
+          {NAV_ITEMS.filter(n => n.href !== '/termos-de-pesquisa' && n.href !== '/paginas').map(({ href, Icon, short }) => {
             const active = href === '/planning';
             return (
               <Link key={href} href={href} aria-current={active ? 'page' : undefined}
