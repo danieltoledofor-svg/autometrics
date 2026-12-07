@@ -176,7 +176,7 @@ export function Market({ niche, days }: { niche: string; days: number }) {
         </div>
       </div>
       {msg && <p className="text-[13px] text-ink-muted" aria-live="polite">{msg}</p>}
-      {m.running.length > 0 && <p className="text-[13px] text-ink-muted flex items-center gap-2" aria-live="polite"><Loader2 size={14} className="animate-spin" /> Coletando: {m.running.map((r: any) => `${SOURCE_PT[r.source]}${r.country && countries.length > 1 ? ` (${r.country})` : ''}`).join(', ')}. A tela atualiza sozinha.</p>}
+      {m.running.length > 0 && <p className="text-[13px] text-ink-muted flex items-center gap-2" aria-live="polite"><Loader2 size={14} className="animate-spin" /> Coletando: {m.running.map((r: any) => `${SOURCE_PT[r.source]}${r.country && countries.length > 1 ? ` ${r.country}` : ''}${r.queued ? ' (na fila)' : ''}`).join(', ')}. A tela atualiza sozinha.{m.running.some((r: any) => r.queued) ? ' A Apify grátis roda 5 coletas por vez; as outras esperam na fila e começam sozinhas.' : ''}</p>}
       {m.errors.length > 0 && <ErrorBox text={m.errors.map((e: any) => `${SOURCE_PT[e.source]}${e.country ? ` ${e.country}` : ''} (${when(e.at)}): ${e.error}`).join(' · ')} />}
       <ErrorBox text={error} />
 
@@ -259,8 +259,8 @@ export function Market({ niche, days }: { niche: string; days: number }) {
               <p className={cls.help}>A lista geral da categoria no TikTok, de todos os assuntos. Seta para cima: subindo na semana.</p>
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {m.tiktok_tags.slice(0, 40).map((t: any) => (
-                  <a key={t.tag} href={t.url} target="_blank" rel="noreferrer" title={`${int(t.views)} views · ${int(t.posts)} posts${t.country ? ` · ${t.country}` : ''}`}
-                    className={`rounded-md border px-2 py-0.5 text-[12px] hover:bg-surface-2 ${t.direction === 'up' ? 'border-pos/30 text-pos' : 'border-line text-ink-muted'}`}>#{t.tag}{t.direction === 'up' ? ' ↑' : ''}</a>
+                  <a key={t.tag} href={t.url} target="_blank" rel="noreferrer" title={`${int(t.views)} views · ${int(t.posts)} posts${t.countries?.length ? ` · ${t.countries.join(', ')}` : ''}`}
+                    className={`rounded-md border px-2 py-0.5 text-[12px] hover:bg-surface-2 ${t.direction === 'up' ? 'border-pos/30 text-pos' : 'border-line text-ink-muted'}`}>#{t.tag}{t.direction === 'up' ? ' ↑' : ''}{countries.length > 1 && t.countries?.length ? <span className="text-ink-faint"> {t.countries.join('·')}</span> : null}</a>
                 ))}
               </div>
             </div>

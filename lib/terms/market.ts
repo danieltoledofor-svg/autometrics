@@ -136,7 +136,8 @@ const SPECS: Record<Source, Spec> = {
       return {
         categoryOrProductUrls: q.slice(0, 3).map(x => ({ url: `https://www.amazon.${dom}/s?k=${encodeURIComponent(x)}` })),
         maxItemsPerStartUrl: 15, maxSearchPagesPerStartUrl: 1, scrapeProductDetails: false,
-        language: c.lang, ...(c.country ? { countryCode: c.country } : {}),
+        // Entrega no país só quando não há Amazon local (o domínio local já mostra o país; a entrega encarece a coleta).
+        language: c.lang, ...(c.country && !COUNTRIES.find(x => x.code === c.country)?.amazon ? { countryCode: c.country } : {}),
       };
     },
   },
@@ -153,13 +154,35 @@ async function apify(path: string, init: RequestInit = {}) {
   return body;
 }
 
+/** Limite de memória ou de coletas simultâneas do plano (o grátis roda 5 por vez, 16 GB). */
+const BUSY = /memory|concurrent|too many (actor )?(runs|jobs)/i;
+const BUSY_PT = 'A Apify está com coletas demais ao mesmo tempo.';
+
 /** Erro da Apify em português. */
 function explain(status: number, body: any): string {
   const msg = String(body?.error?.message || body?.error?.type || '');
   if (status === 401) return 'A chave da Apify não vale. Confira o APIFY_TOKEN.';
-  if (status === 402 || /credit|usage|limit/i.test(msg)) return 'Acabou o crédito do mês na Apify.';
+  if (BUSY.test(msg)) return 'A Apify está com coletas demais ao mesmo tempo.';
+  if (status === 402 || /credit|usage/i.test(msg)) return 'Acabou o crédito do mês na Apify.';
   if (status === 404) return 'A Apify não achou este coletor.';
   return `A Apify recusou a coleta (${status}${body?.error?.message ? `: ${cut(body.error.message, 160)}` : ''}).`;
+}
+
+/** Manda a coleta para a Apify e guarda o id dela. */
+async function launch(r: { id: string; source: Source; queries: string[]; country: string | null; lang: string }) {
+  const spec = SPECS[r.source];
+  const call = (max: number) => {
+    const params = new URLSearchParams({ maxItems: String(spec.maxItems), maxTotalChargeUsd: String(max), timeout: '600' });
+    return apify(`/actors/${spec.actor}/runs?${params}`, { method: 'POST', body: JSON.stringify(spec.input(r.queries, { country: r.country, lang: r.lang })) });
+  };
+  // Alguns coletores não aceitam teto abaixo de um mínimo (ex.: US$ 0,50): sobe para o mínimo pedido.
+  // O gasto real continua o dos itens coletados (maxItems segura a quantidade).
+  const body = await call(MAX_USD[r.source]).catch(async (e: Error) => {
+    const min = /minimum of \$([\d.]+)/.exec(e.message);
+    if (!min || Number(min[1]) > 1) throw e;
+    return call(Number(min[1]));
+  });
+  await supabaseAdmin().from('term_market_runs').update({ apify_run_id: body?.data?.id || null, status: 'rodando', started_at: new Date().toISOString() }).eq('id', r.id);
 }
 
 /** Começa a coleta de uma fonte. Devolve o id da coleta no banco. */
@@ -167,7 +190,6 @@ export async function startRun(userId: string, nicheId: string, source: Source, 
   if (!apifyEnabled()) throw new Error('A Apify ainda não está ligada (falta o APIFY_TOKEN no servidor).');
   const q = source === 'tiktok_tags' ? [queries[0] ?? '29000000000'] : [...new Set(queries.map(x => x.trim()).filter(Boolean))].slice(0, MAX_QUERIES[source]);
   if (!q.length || (source !== 'tiktok_tags' && !q[0])) throw new Error(source === 'transparencia' ? 'Diga o site do anunciante.' : 'Diga o que buscar (pelo menos uma palavra).');
-  const spec = SPECS[source];
   const db = supabaseAdmin();
   const country = PER_COUNTRY.includes(source) ? ctx.country || 'US' : null;
   const row = { user_id: userId, niche_id: nicheId, source, queries: q, status: 'rodando' };
@@ -178,23 +200,12 @@ export async function startRun(userId: string, nicheId: string, source: Source, 
     ({ data: run, error } = await db.from('term_market_runs').insert(row).select('id').single());
   }
   if (error || !run) throw new Error(error?.message || 'A coleta não foi criada.');
-  try {
-    const call = (max: number) => {
-      const params = new URLSearchParams({ maxItems: String(spec.maxItems), maxTotalChargeUsd: String(max), timeout: '600' });
-      return apify(`/actors/${spec.actor}/runs?${params}`, { method: 'POST', body: JSON.stringify(spec.input(q, { country, lang: ctx.lang })) });
-    };
-    // Alguns coletores não aceitam teto abaixo de um mínimo (ex.: US$ 0,50): sobe para o mínimo pedido.
-    // O gasto real continua o dos itens coletados (maxItems segura a quantidade).
-    const body = await call(MAX_USD[source]).catch(async (e: Error) => {
-      const min = /minimum of \$([\d.]+)/.exec(e.message);
-      if (!min || Number(min[1]) > 1) throw e;
-      return call(Number(min[1]));
-    });
-    await db.from('term_market_runs').update({ apify_run_id: body?.data?.id || null }).eq('id', run.id);
-  } catch (e: any) {
+  await launch({ id: run.id, source, queries: q, country, lang: ctx.lang }).catch(async (e: Error) => {
+    // Acima do limite do plano: espera na fila e começa quando outra coleta terminar (checkRuns).
+    if (e.message === BUSY_PT) { await db.from('term_market_runs').update({ status: 'fila' }).eq('id', run.id); return; }
     await db.from('term_market_runs').update({ status: 'erro', error: e.message, finished_at: new Date().toISOString() }).eq('id', run.id);
     throw e;
-  }
+  });
   return run.id;
 }
 
@@ -221,13 +232,27 @@ export async function startCollect(userId: string, nicheId: string, sources: Sou
 export async function checkRuns(opts: { nicheId?: string; deadline?: number } = {}) {
   if (!apifyEnabled()) return { checked: 0 };
   const db = supabaseAdmin();
-  let q = db.from('term_market_runs').select('id, niche_id, source, queries, apify_run_id, started_at').eq('status', 'rodando').order('started_at').limit(20);
-  if (opts.nicheId) q = q.eq('niche_id', opts.nicheId);
-  const { data: runs } = await q;
-  let checked = 0;
+  // Primeiro as que estão rodando (liberam vaga), depois as da fila.
+  const runs = (await selectRuns(cols => {
+    let q = db.from('term_market_runs').select(`${cols}, niche_id, apify_run_id`).in('status', ['rodando', 'fila']).order('started_at').limit(30);
+    if (opts.nicheId) q = q.eq('niche_id', opts.nicheId);
+    return q;
+  })).sort((a, b) => (a.status === 'fila' ? 1 : 0) - (b.status === 'fila' ? 1 : 0));
+  let checked = 0, busy = false;
   for (const r of runs || []) {
     if (opts.deadline && Date.now() > opts.deadline) break;
     checked++;
+    if (r.status === 'fila') {
+      if (busy) continue;
+      try { await launch({ id: r.id, source: r.source as Source, queries: r.queries || [], country: r.country ?? null, lang: r.lang || 'en' }); }
+      catch (e: any) {
+        if (e.message === BUSY_PT) {
+          busy = true;
+          if (Date.now() - new Date(r.started_at).getTime() > 3 * 3600 * 1000) await db.from('term_market_runs').update({ status: 'erro', error: 'Ficou mais de 3 horas na fila da Apify.', finished_at: new Date().toISOString() }).eq('id', r.id);
+        } else await db.from('term_market_runs').update({ status: 'erro', error: e.message, finished_at: new Date().toISOString() }).eq('id', r.id);
+      }
+      continue;
+    }
     try {
       if (!r.apify_run_id) throw new Error('A coleta não chegou a começar na Apify.');
       const run = (await apify(`/actor-runs/${r.apify_run_id}`)).data || {};
@@ -368,7 +393,7 @@ export async function latestRuns(nicheId: string, userId: string, sc: Scope) {
 export async function marketSummary(nicheId: string, userId: string, sc: Scope) {
   const db = supabaseAdmin();
   const { runs, latest } = await latestRuns(nicheId, userId, sc);
-  const open = runs.filter(r => r.status === 'rodando');
+  const open = runs.filter(r => r.status === 'rodando' || r.status === 'fila');
   // Só o erro que ainda vale: uma coleta da mesma fonte (e país) que deu certo depois apaga o aviso.
   const same = (a: any, b: any) => a.source === b.source && runCountry(a) === runCountry(b);
   const errors = runs.filter(r => r.status === 'erro' && inScope(r, sc) && !runs.some(o => same(o, r) && o.status === 'pronta' && o.started_at > r.started_at)).slice(0, 4);
@@ -402,7 +427,7 @@ export async function marketSummary(nicheId: string, userId: string, sc: Scope) 
 
   return {
     enabled: apifyEnabled(),
-    running: open.map(r => ({ source: r.source, started_at: r.started_at, country: runCountry(r) })),
+    running: open.map(r => ({ source: r.source, started_at: r.started_at, country: runCountry(r), queued: r.status === 'fila' })),
     errors: errors.map(r => ({ source: r.source, error: r.error, at: r.started_at, country: runCountry(r) })),
     spent_month: Math.round(spentMonth * 100) / 100,
     runs: bySource,
@@ -420,8 +445,19 @@ export async function marketSummary(nicheId: string, userId: string, sc: Scope) 
       top: [...tiktok].sort((a, b) => num(b.metrics?.plays) - num(a.metrics?.plays)).slice(0, 12)
         .map(v => ({ title: v.title, url: v.url, plays: num(v.metrics?.plays), likes: num(v.metrics?.likes), at: v.posted_at })),
     },
-    tiktok_tags: of('tiktok_tags').sort((a, b) => num(a.metrics?.rank) - num(b.metrics?.rank))
-      .map(t => ({ tag: t.title, country: t.country, url: t.url, rank: num(t.metrics?.rank), views: num(t.metrics?.views), posts: num(t.metrics?.posts), direction: t.metrics?.direction || null, series: t.metrics?.series || [] })),
+    // A mesma hashtag em mais de um país vira uma só, com os países e a melhor posição.
+    tiktok_tags: [...of('tiktok_tags').reduce((acc, t) => {
+      const cur = acc.get(t.title);
+      const item = { tag: t.title, country: t.country, countries: [t.country].filter(Boolean) as string[], url: t.url, rank: num(t.metrics?.rank), views: num(t.metrics?.views), posts: num(t.metrics?.posts), direction: t.metrics?.direction || null, series: t.metrics?.series || [] };
+      if (!cur) acc.set(t.title, item);
+      else {
+        cur.countries.push(...item.countries);
+        cur.views += item.views; cur.posts += item.posts;
+        if (item.rank < cur.rank) { cur.rank = item.rank; cur.url = item.url; }
+        if (item.direction === 'up') cur.direction = 'up';
+      }
+      return acc;
+    }, new Map<string, any>()).values()].sort((a, b) => b.countries.length - a.countries.length || a.rank - b.rank),
     x: {
       tweets: x.length,
       top: [...x].sort((a, b) => num(b.metrics?.likes) + num(b.metrics?.retweets) * 2 - num(a.metrics?.likes) - num(a.metrics?.retweets) * 2).slice(0, 12)

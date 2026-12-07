@@ -56,7 +56,9 @@ const keyOf = (phrase: string) => phrase.replace(/\s+/g, '').replace(/(ies)$/, '
 const risingValue = (v: string) => /breakout/i.test(v) ? 5000 : num(String(v).replace(/[^\d.]/g, ''));
 
 /** Trechos de 1 a 3 palavras do texto, sem palavra vazia nas pontas. */
-function phrases(text: string, skip: Set<string>): string[] {
+function phrases(text: string, skip0: Set<string>): string[] {
+  // A busca no singular também cobre o plural ("heater" → "heaters").
+  const skip = { has: (w: string) => skip0.has(w) || skip0.has(w.replace(/(ies)$/, 'y').replace(/([^s])s$/, '$1')) || skip0.has(`${w}s`) } as Set<string>;
   const ws = words(text);
   const out = new Set<string>();
   for (let n = 1; n <= 3; n++) {
@@ -220,6 +222,10 @@ export async function detectTrends(userId: string, b: Base): Promise<{ trends: T
   scored.sort((x, y) => y.strength - x.strength || y.phrase.length - x.phrase.length);
   const kept: typeof scored = [];
   for (const t of scored) {
+    // Mesmas palavras em outra ordem ("heater portable space" = "portable space heater") também são o mesmo trecho.
+    const bag = (p: string) => words(p).map(w => keyOf(w)).sort().join(' ');
+    const sameWords = kept.find(k => bag(k.phrase) === bag(t.phrase));
+    if (sameWords) continue;
     const twin = kept.find(k => (k.key.includes(t.key) || t.key.includes(k.key)) && Math.min(k.mentions, t.mentions) >= Math.max(k.mentions, t.mentions) * 0.6);
     if (twin) { if (t.key.length > twin.key.length && t.strength >= twin.strength - 0.5) Object.assign(twin, t); continue; }
     kept.push(t);
