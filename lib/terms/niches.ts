@@ -25,9 +25,10 @@ export const isGroup = (v: any): v is Group => GROUPS.some(g => g.key === v);
 export interface Niche {
   id: string; name: string; tags: string[]; words: string[]; position: number; hidden: boolean; category: Group;
   areas_seeded: boolean; market_queries: string[]; market_auto: boolean; market_sources: string[];
+  market_countries?: string[]; market_lang?: string; market_tiktok?: string;
 }
 
-export const DEFAULT_NICHES: Omit<Niche, 'id' | 'position' | 'hidden' | 'category' | 'areas_seeded' | 'market_queries' | 'market_auto' | 'market_sources'>[] = [
+export const DEFAULT_NICHES: Omit<Niche, 'id' | 'position' | 'hidden' | 'category' | 'market_countries' | 'market_lang' | 'market_tiktok' | 'areas_seeded' | 'market_queries' | 'market_auto' | 'market_sources'>[] = [
   { name: 'Emagrecimento', tags: ['[WL]'], words: ['weight', 'lose weight', 'weight loss', 'belly fat', 'burn fat', 'fat burner', 'slim', 'diet', 'ozempic', 'mounjaro', 'wegovy', 'glp-1', 'metabolism', 'bariatric', 'emagrecer', 'adelgazar', 'bajar de peso'] },
   { name: 'Memória', tags: ['[MEM]', '[MEMORY]'], words: ['memory', 'brain', 'dementia', 'alzheimer', 'forgetful', 'cognitive', 'memoria'] },
   { name: 'Neuropatia', tags: ['[NEURO]'], words: ['neuropathy', 'nerve pain', 'nerve', 'tingling', 'numbness', 'neuropatia'] },
@@ -40,18 +41,23 @@ export const DEFAULT_NICHES: Omit<Niche, 'id' | 'position' | 'hidden' | 'categor
 ];
 
 const NICHE_COLS = 'id, name, tags, words, position, hidden, areas_seeded, market_queries, market_auto, market_sources';
-/** Coluna do grupo (migration_termos_grupos.sql). Sem ela, tudo fica em Nutra. */
-let missingAt = 0;
-const hasCategory = () => Date.now() - missingAt > 10 * 60 * 1000; // tenta de novo a cada 10 min, para pegar a migração rodada
-export const categoryReady = () => hasCategory();
+/** Colunas novas, de cada migração; a que falta fica de fora e é tentada de novo depois de 10 minutos. */
+// grupo: migration_termos_grupos.sql; países e língua: migration_termos_paises.sql. Sem elas, Nutra, EUA e inglês.
+const EXTRA = { category: 'category', scope: 'market_countries, market_lang, market_tiktok' } as const;
+const missingAt: Record<keyof typeof EXTRA, number> = { category: 0, scope: 0 };
+const ready = (k: keyof typeof EXTRA) => Date.now() - missingAt[k] > 10 * 60 * 1000;
+export const categoryReady = () => ready('category');
+export const scopeReady = () => ready('scope');
 
 export async function loadNiches(userId: string): Promise<Niche[]> {
   const db = supabaseAdmin();
-  const cols: string = hasCategory() ? `${NICHE_COLS}, category` : NICHE_COLS;
-  let { data, error }: { data: any[] | null; error: any } = await db.from('term_niches').select(cols).eq('user_id', userId).order('position');
-  if (error && /category/.test(error.message)) {
-    missingAt = Date.now();
-    ({ data, error } = await db.from('term_niches').select(NICHE_COLS).eq('user_id', userId).order('position'));
+  let data: any[] | null = null, error: any = null;
+  for (let i = 0; i < 3; i++) {
+    const extra = (Object.keys(EXTRA) as (keyof typeof EXTRA)[]).filter(ready);
+    ({ data, error } = await db.from('term_niches').select([NICHE_COLS, ...extra.map(k => EXTRA[k])].join(', ')).eq('user_id', userId).order('position') as any);
+    const miss: keyof typeof EXTRA | undefined = error ? extra.find(k => EXTRA[k].split(', ').some(c => error.message.includes(c))) : undefined;
+    if (!miss) break;
+    missingAt[miss] = Date.now();
   }
   if (error) throw new Error(/term_niches|areas_seeded|market_/.test(error.message) ? 'MIGRATION' : error.message);
   if (data && data.length) return (data as any[]).map(n => ({ ...n, category: isGroup(n.category) ? n.category : 'nutra' })) as Niche[];

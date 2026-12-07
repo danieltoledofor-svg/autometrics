@@ -3,7 +3,7 @@ import { aiEnabled, askJson } from '@/lib/ai/openrouter';
 import { jevChoose, jevEnabled } from '@/lib/ai/jev';
 import { formatMoney } from '@/lib/analysis/labels';
 import { byArea, KIND_PT, listRows, SIGNAL_PT, summary, suggestAreas, type Base, type TermRow } from './compute';
-import { marketSummary } from './market';
+import { COUNTRIES, LANGS, marketSummary, scopeOf, TIKTOK_CATS } from './market';
 import { detectTrends } from './trends';
 import { hasSymbols, norm, words } from './text';
 
@@ -102,7 +102,8 @@ export function testedOf(b: Base, topic: string) {
 
 export async function marketCross(userId: string, b: Base) {
   if (!aiEnabled()) throw new Error('A IA não está ligada neste servidor.');
-  const [m, found] = await Promise.all([marketSummary(b.niche.id), detectTrends(userId, b)]);
+  const sc = scopeOf(b.niche);
+  const [m, found] = await Promise.all([marketSummary(b.niche.id, userId, sc), detectTrends(userId, b)]);
   if (!found.trends.length) throw new Error('Ainda não há coleta do mercado neste nicho (ou ela não trouxe nada que se repita entre as fontes).');
   const money = (v: number) => formatMoney(v, b.currency);
   const areas = byArea(b).areas.map(a => `- ${a.name}: ${a.sales} vendas, CPA ${a.cpa ? money(a.cpa) : '—'}, ${a.terms} termos`).join('\n');
@@ -113,19 +114,19 @@ export async function marketCross(userId: string, b: Base) {
     return `${i + 1}. "${t.phrase}" — ${t.sources.map(s => SRC_PT[s]).join(' + ')}; ${t.mentions} menções${sig ? `; ${sig}` : ''}; ${tested}\n   ex.: ${t.examples.map(e => `[${SRC_PT[e.src]}] ${e.title}`).join(' | ').slice(0, 400)}`;
   }).join('\n');
   const prompt = [
-    `NICHO: ${b.niche.name}. ÁREAS (mecanismos) já trabalhadas nas campanhas:\n${areas || '(nenhuma)'}`,
+    `NICHO: ${b.niche.name}. MERCADO: ${sc.countries.map(c => COUNTRIES.find(x => x.code === c)?.name || c).join(', ')}, buscas em ${LANGS.find(l => l.code === sc.lang)?.name.toLowerCase() || sc.lang}. ÁREAS (mecanismos) já trabalhadas nas campanhas:\n${areas || '(nenhuma)'}`,
     `TRECHOS QUE SE REPETEM ENTRE AS FONTES AGORA (do mais forte para o mais fraco):\n${list}`,
-    m.tiktok_tags.length ? `HASHTAGS DE SAÚDE EM ALTA NO TIKTOK (EUA, 7 dias), para contexto: ${m.tiktok_tags.slice(0, 20).map(t => `#${t.tag}${t.direction === 'up' ? '↑' : ''}`).join(' ')}` : '',
+    m.tiktok_tags.length ? `HASHTAGS EM ALTA NO TIKTOK (${TIKTOK_CATS.find(c => c.id === sc.tiktok)?.name || 'todas as categorias'}; ${sc.countries.join(', ')}; 7 dias), para contexto: ${m.tiktok_tags.slice(0, 20).map(t => `#${t.tag}${t.direction === 'up' ? '↑' : ''}`).join(' ')}` : '',
   ].filter(Boolean).join('\n\n');
   let usage = { model: '', cost: 0 };
   const out = await askJson<{ movimento: string; assuntos: { assunto: string; busca: string; fontes: string[]; forca: number; momento: string; o_que_dizem: string; idx?: number }[]; dores: string[] }>({
     fn: 'termos', userId, maxTokens: 2000, onUsage: u => { usage = u; },
-    system: `Você lê o que está sendo falado agora fora do Google (Google Trends, TikTok, Reddit, X, Amazon) num nicho de produtos de saúde e aponta as tendências do momento para um afiliado que anuncia no Google.
+    system: `Você lê o que está sendo falado agora fora do Google (Google Trends, TikTok, Reddit, X, Amazon) num nicho (produto de saúde ou produto físico de e-commerce) e aponta as tendências do momento para um afiliado que anuncia no Google.
 
 ${RULES}
 - A lista vem de um contador de palavras: tem ruído (palavras soltas genéricas). Junte as que são o mesmo assunto ("apple cider vinegar" e "acv"), ignore as genéricas e fique com o que é mecanismo, ingrediente, receita, produto, dor ou promessa.
 - "movimento": 2 ou 3 frases curtas dizendo o que está se mexendo agora no nicho e o que isso sugere. Cite números da lista.
-- "assuntos": até 8 tendências, da mais forte para a mais fraca. "busca" é como a pessoa digitaria no Google, em inglês, de 1 a 4 palavras. "fontes" só entre: trends, tiktok_tags, tiktok, reddit, x, amazon (as que aparecem na lista). "forca" de 1 a 5. "momento": "nascendo" (sinal novo ou subindo forte, poucas fontes), "em alta" (várias fontes e subindo) ou "constante" (muito falado, sem sinal de subida). "o_que_dizem": 1 frase sobre o que as pessoas falam ou procuram. "idx": o número do trecho da lista que mais representa o assunto.
+- "assuntos": até 8 tendências, da mais forte para a mais fraca. "busca" é como a pessoa digitaria no Google, na língua do mercado, de 1 a 4 palavras. "fontes" só entre: trends, tiktok_tags, tiktok, reddit, x, amazon (as que aparecem na lista). "forca" de 1 a 5. "momento": "nascendo" (sinal novo ou subindo forte, poucas fontes), "em alta" (várias fontes e subindo) ou "constante" (muito falado, sem sinal de subida). "o_que_dizem": 1 frase sobre o que as pessoas falam ou procuram. "idx": o número do trecho da lista que mais representa o assunto.
 - "dores": até 4 frases curtas com as dores ou dúvidas que mais aparecem.
 
 Responda só JSON: {"movimento":"...","assuntos":[{"assunto":"...","busca":"...","fontes":["trends"],"forca":3,"momento":"nascendo","o_que_dizem":"...","idx":1}],"dores":["..."]}`,

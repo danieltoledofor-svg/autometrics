@@ -40,11 +40,56 @@ export const MAX_QUERIES: Record<Source, number> = { trends: 5, tiktok_tags: 1, 
 
 export const apifyEnabled = () => !!process.env.APIFY_TOKEN;
 
-interface Spec { actor: string; maxItems: number; input: (queries: string[]) => any }
+/** Países que a tela oferece. amazon = domínio da Amazon local (sem domínio: amazon.com entregando no país). */
+export const COUNTRIES: { code: string; name: string; amazon?: string }[] = [
+  { code: 'US', name: 'Estados Unidos', amazon: 'com' }, { code: 'CA', name: 'Canadá', amazon: 'ca' }, { code: 'GB', name: 'Reino Unido', amazon: 'co.uk' },
+  { code: 'AU', name: 'Austrália', amazon: 'com.au' }, { code: 'IE', name: 'Irlanda', amazon: 'ie' }, { code: 'NZ', name: 'Nova Zelândia' },
+  { code: 'MX', name: 'México', amazon: 'com.mx' }, { code: 'ES', name: 'Espanha', amazon: 'es' }, { code: 'AR', name: 'Argentina' },
+  { code: 'CO', name: 'Colômbia' }, { code: 'CL', name: 'Chile' }, { code: 'BR', name: 'Brasil', amazon: 'com.br' }, { code: 'PT', name: 'Portugal' },
+  { code: 'DE', name: 'Alemanha', amazon: 'de' }, { code: 'AT', name: 'Áustria' }, { code: 'CH', name: 'Suíça' }, { code: 'FR', name: 'França', amazon: 'fr' },
+  { code: 'IT', name: 'Itália', amazon: 'it' }, { code: 'NL', name: 'Holanda', amazon: 'nl' }, { code: 'BE', name: 'Bélgica', amazon: 'com.be' },
+];
+export const LANGS: { code: string; name: string }[] = [
+  { code: 'en', name: 'Inglês' }, { code: 'es', name: 'Espanhol' }, { code: 'pt', name: 'Português' }, { code: 'de', name: 'Alemão' }, { code: 'fr', name: 'Francês' }, { code: 'it', name: 'Italiano' },
+];
+/** Categorias do TikTok em alta (Creative Center). Vazio = todas. */
+export const TIKTOK_CATS: { id: string; name: string }[] = [
+  { id: '29000000000', name: 'Saúde' }, { id: '14000000000', name: 'Beleza e cuidados pessoais' }, { id: '18000000000', name: 'Produtos para casa' },
+  { id: '21000000000', name: 'Reforma e casa' }, { id: '15000000000', name: 'Tecnologia e eletrônicos' }, { id: '27000000000', name: 'Comida e bebida' },
+  { id: '28000000000', name: 'Esporte e ar livre' }, { id: '19000000000', name: 'Pets' }, { id: '22000000000', name: 'Roupas e acessórios' },
+  { id: '12000000000', name: 'Bebês e crianças' }, { id: '', name: 'Todas as categorias' },
+];
+/** Países em que o TikTok em alta tem lista própria. */
+const TIKTOK_TAG_COUNTRIES = new Set(['US', 'FR', 'DE', 'IT', 'ES', 'GB', 'AR', 'AU', 'BR', 'CA', 'CO', 'MX']);
+export const MAX_COUNTRIES = 3;
+/** Fontes que coletam um país por vez; as outras (Reddit, X) não separam por país, só pela língua. */
+export const PER_COUNTRY: Source[] = ['trends', 'tiktok_tags', 'tiktok', 'amazon', 'anuncios', 'transparencia'];
+export const isCountry = (c: any) => COUNTRIES.some(x => x.code === c);
+export const isLang = (l: any) => LANGS.some(x => x.code === l);
+
+/** Onde e em que língua coletar. */
+export interface Scope { countries: string[]; lang: string; tiktok: string }
+export const scopeOf = (n: any): Scope => {
+  const countries = (Array.isArray(n?.market_countries) ? n.market_countries : []).filter(isCountry).slice(0, MAX_COUNTRIES);
+  // Sem escolha salva: Saúde para Nutra, todas as categorias para E-com.
+  return { countries: countries.length ? countries : ['US'], lang: isLang(n?.market_lang) ? n.market_lang : 'en', tiktok: typeof n?.market_tiktok === 'string' ? n.market_tiktok : n?.category === 'ecom' ? '' : '29000000000' };
+};
+/** País da coleta (as antigas, sem país, eram dos EUA). */
+export const runCountry = (r: { source: string; country?: string | null }) => (PER_COUNTRY.includes(r.source as Source) ? r.country || 'US' : null);
+/** A coleta vale para este alcance? */
+export const inScope = (r: { source: string; country?: string | null; lang?: string | null; queries?: string[] }, sc: Scope) => {
+  const c = runCountry(r);
+  if (c && !sc.countries.includes(c)) return false;
+  if (r.source === 'tiktok_tags') return (r.queries?.[0] ?? '29000000000') === sc.tiktok || (r.queries?.[0] === 'saude' && sc.tiktok === '29000000000');
+  return (r.lang || 'en') === sc.lang;
+};
+
+interface Ctx { country: string | null; lang: string }
+interface Spec { actor: string; maxItems: number; input: (queries: string[], c: Ctx) => any }
 const SPECS: Record<Source, Spec> = {
   trends: {
     actor: 'apify~google-trends-scraper', maxItems: 5,
-    input: q => ({ searchTerms: q.slice(0, 5), isMultiple: false, timeRange: 'today 3-m', geo: 'US', maxItems: q.slice(0, 5).length }),
+    input: (q, c) => ({ searchTerms: q.slice(0, 5), isMultiple: false, timeRange: 'today 3-m', geo: c.country || 'US', maxItems: q.slice(0, 5).length }),
   },
   // automation-lab: busca sem login no Reddit (o trudax passou a exigir sessão). US$ 0,00115 por post.
   reddit: {
@@ -54,40 +99,46 @@ const SPECS: Record<Source, Spec> = {
       includeComments: false, includeNsfw: false, deduplicatePosts: true,
     }),
   },
-  // Hashtags em alta na área de Saúde do TikTok (Creative Center), EUA, 7 dias: ~US$ 0,18 por coleta.
+  // Hashtags em alta numa categoria do TikTok (Creative Center), por país, 7 dias: ~US$ 0,18 por coleta.
+  // A "busca" guardada é o id da categoria (vazio = todas).
   tiktok_tags: {
     actor: 'data_xplorer~tiktok-trends', maxItems: 100,
-    input: () => ({ trendType: 'hashtags', countryCode: 'US', hashtagPeriod: '7', industryId: '29000000000', maxItems: 100 }),
+    input: (q, c) => ({ trendType: 'hashtags', countryCode: c.country || 'US', hashtagPeriod: '7', industryId: q[0] === 'saude' ? '29000000000' : q[0] || '', maxItems: 100 }),
   },
   // Vídeos do último mês sobre o assunto: ~US$ 0,005 por vídeo.
   tiktok: {
     actor: 'clockworks~tiktok-scraper', maxItems: 45,
-    input: q => ({ searchQueries: q.slice(0, 3), resultsPerPage: 15, searchSection: '/video', videoSearchDateFilter: 'PAST_MONTH' }),
+    input: (q, c) => ({ searchQueries: q.slice(0, 3), resultsPerPage: 15, searchSection: '/video', videoSearchDateFilter: 'PAST_MONTH', proxyCountryCode: c.country || 'None' }),
   },
   // Tweet Scraper V2: cada busca precisa de pelo menos 50 tweets; US$ 0,40 por mil.
   x: {
     actor: 'apidojo~tweet-scraper', maxItems: 150,
-    input: q => ({ searchTerms: q.slice(0, 3), sort: 'Top', tweetLanguage: 'en', maxItems: 150, includeSearchTerms: true }),
+    input: (q, c) => ({ searchTerms: q.slice(0, 3), sort: 'Top', tweetLanguage: c.lang, maxItems: 150, includeSearchTerms: true }),
   },
   // Página de resultados do Google com o adicional de anúncios: ~US$ 0,011 por palavra.
   anuncios: {
     actor: 'apify~google-search-scraper', maxItems: 15,
-    input: q => ({
-      queries: q.slice(0, 15).join('\n'), maxPagesPerQuery: 1, focusOnPaidAds: true, countryCode: 'us', searchLanguage: 'en', languageCode: 'en',
+    input: (q, c) => ({
+      queries: q.slice(0, 15).join('\n'), maxPagesPerQuery: 1, focusOnPaidAds: true, countryCode: (c.country || 'US').toLowerCase(), searchLanguage: c.lang, languageCode: c.lang,
       mobileResults: false, saveHtml: false, saveHtmlToKeyValueStore: false, includeIcons: false, includeUnfilteredResults: false,
     }),
   },
   // Central de Transparência pelo site do anunciante, só anúncios de pesquisa nos EUA: US$ 0,0015 por anúncio.
   transparencia: {
     actor: 'solidcode~ads-transparency-scraper', maxItems: 60,
-    input: q => ({ searchQuery: q[0], maxResults: 60, platform: 'google_search', region: 'US' }),
+    input: (q, c) => ({ searchQuery: q[0], maxResults: 60, platform: 'google_search', region: c.country || 'US' }),
   },
   amazon: {
     actor: 'junglee~amazon-crawler', maxItems: 45,
-    input: q => ({
-      categoryOrProductUrls: q.slice(0, 3).map(x => ({ url: `https://www.amazon.com/s?k=${encodeURIComponent(x)}` })),
-      maxItemsPerStartUrl: 15, maxSearchPagesPerStartUrl: 1, scrapeProductDetails: false,
-    }),
+    // Amazon do país (amazon.de, amazon.com.mx…); sem Amazon local, amazon.com entregando no país. Língua quando o domínio aceita.
+    input: (q, c) => {
+      const dom = COUNTRIES.find(x => x.code === c.country)?.amazon || 'com';
+      return {
+        categoryOrProductUrls: q.slice(0, 3).map(x => ({ url: `https://www.amazon.${dom}/s?k=${encodeURIComponent(x)}` })),
+        maxItemsPerStartUrl: 15, maxSearchPagesPerStartUrl: 1, scrapeProductDetails: false,
+        language: c.lang, ...(c.country ? { countryCode: c.country } : {}),
+      };
+    },
   },
 };
 
@@ -112,18 +163,25 @@ function explain(status: number, body: any): string {
 }
 
 /** Começa a coleta de uma fonte. Devolve o id da coleta no banco. */
-export async function startRun(userId: string, nicheId: string, source: Source, queries: string[]): Promise<string> {
+export async function startRun(userId: string, nicheId: string, source: Source, queries: string[], ctx: Ctx = { country: 'US', lang: 'en' }): Promise<string> {
   if (!apifyEnabled()) throw new Error('A Apify ainda não está ligada (falta o APIFY_TOKEN no servidor).');
-  const q = source === 'tiktok_tags' ? ['saude'] : [...new Set(queries.map(x => x.trim()).filter(Boolean))].slice(0, MAX_QUERIES[source]);
-  if (!q.length) throw new Error(source === 'transparencia' ? 'Diga o site do anunciante.' : 'Diga o que buscar (pelo menos uma palavra).');
+  const q = source === 'tiktok_tags' ? [queries[0] ?? '29000000000'] : [...new Set(queries.map(x => x.trim()).filter(Boolean))].slice(0, MAX_QUERIES[source]);
+  if (!q.length || (source !== 'tiktok_tags' && !q[0])) throw new Error(source === 'transparencia' ? 'Diga o site do anunciante.' : 'Diga o que buscar (pelo menos uma palavra).');
   const spec = SPECS[source];
   const db = supabaseAdmin();
-  const { data: run, error } = await db.from('term_market_runs').insert({ user_id: userId, niche_id: nicheId, source, queries: q, status: 'rodando' }).select('id').single();
-  if (error) throw new Error(error.message);
+  const country = PER_COUNTRY.includes(source) ? ctx.country || 'US' : null;
+  const row = { user_id: userId, niche_id: nicheId, source, queries: q, status: 'rodando' };
+  let { data: run, error } = await db.from('term_market_runs').insert({ ...row, country, lang: ctx.lang }).select('id').single();
+  if (error && /country|lang/.test(error.message)) {
+    // Sem migration_termos_paises.sql: só EUA em inglês.
+    if ((country && country !== 'US') || ctx.lang !== 'en') throw new Error('Para coletar em outro país ou língua, rode migration_termos_paises.sql no SQL Editor do Supabase.');
+    ({ data: run, error } = await db.from('term_market_runs').insert(row).select('id').single());
+  }
+  if (error || !run) throw new Error(error?.message || 'A coleta não foi criada.');
   try {
     const call = (max: number) => {
       const params = new URLSearchParams({ maxItems: String(spec.maxItems), maxTotalChargeUsd: String(max), timeout: '600' });
-      return apify(`/actors/${spec.actor}/runs?${params}`, { method: 'POST', body: JSON.stringify(spec.input(q)) });
+      return apify(`/actors/${spec.actor}/runs?${params}`, { method: 'POST', body: JSON.stringify(spec.input(q, { country, lang: ctx.lang })) });
     };
     // Alguns coletores não aceitam teto abaixo de um mínimo (ex.: US$ 0,50): sobe para o mínimo pedido.
     // O gasto real continua o dos itens coletados (maxItems segura a quantidade).
@@ -138,6 +196,25 @@ export async function startRun(userId: string, nicheId: string, source: Source, 
     throw e;
   }
   return run.id;
+}
+
+/**
+ * Coleta de várias fontes no alcance do nicho: uma coleta por país nas fontes
+ * que separam por país (Trends, TikTok, Amazon…), uma só nas outras (Reddit, X).
+ */
+export async function startCollect(userId: string, nicheId: string, sources: Source[], queries: string[], sc: Scope) {
+  const started: string[] = [], errors: string[] = [];
+  for (const src of sources) {
+    const countries = PER_COUNTRY.includes(src) ? sc.countries.filter(c => src !== 'tiktok_tags' || TIKTOK_TAG_COUNTRIES.has(c)) : [null];
+    if (!countries.length) { errors.push(`${SOURCE_PT[src]}: o TikTok não tem lista de alta para ${sc.countries.join(', ')}.`); continue; }
+    for (const country of countries) {
+      try {
+        await startRun(userId, nicheId, src, src === 'tiktok_tags' ? [sc.tiktok] : queries, { country, lang: sc.lang });
+        started.push(country ? `${SOURCE_PT[src]} (${country})` : SOURCE_PT[src]);
+      } catch (e: any) { errors.push(`${SOURCE_PT[src]}${country ? ` (${country})` : ''}: ${e.message}`); }
+    }
+  }
+  return { started, errors };
 }
 
 /** Confere as coletas abertas (todas, ou só as de um nicho) e guarda o que terminou. */
@@ -260,33 +337,56 @@ export function normalize(source: Source, it: any, queries: string[]): any | nul
   };
 }
 
-/** Resumo da última coleta de cada fonte do nicho, para a tela e para a IA. */
-export async function marketSummary(nicheId: string) {
-  const db = supabaseAdmin();
-  const { data: runs } = await db.from('term_market_runs').select('id, source, queries, status, error, items, cost_usd, started_at, finished_at')
-    .eq('niche_id', nicheId).order('started_at', { ascending: false }).limit(120);
-  const latest: Record<string, any> = {};
-  for (const r of runs || []) if (r.status === 'pronta' && SOURCES.includes(r.source as Source) && !latest[r.source]) latest[r.source] = r;
-  // Fontes que servem a todos os nichos: vale a coleta mais nova do usuário, de qualquer nicho.
-  const missing = SHARED.filter(x => !latest[x]);
-  if (missing.length) {
-    const { data: n } = await db.from('term_niches').select('user_id').eq('id', nicheId).single();
-    if (n) for (const src of missing) {
-      const { data: r } = await db.from('term_market_runs').select('id, source, queries, status, error, items, cost_usd, started_at, finished_at')
-        .eq('user_id', n.user_id).eq('source', src).eq('status', 'pronta').order('started_at', { ascending: false }).limit(1);
-      if (r?.[0]) latest[src] = r[0];
-    }
+/** Colunas da coleta (country e lang vêm de migration_termos_paises.sql; sem elas, tudo é EUA em inglês). */
+const RUN_COLS = 'id, source, queries, status, error, items, cost_usd, started_at, finished_at';
+let runColsMissingAt = 0;
+export async function selectRuns(build: (cols: string) => any): Promise<any[]> {
+  if (Date.now() - runColsMissingAt > 10 * 60 * 1000) {
+    const { data, error } = await build(`${RUN_COLS}, country, lang`);
+    if (!error) return data || [];
+    if (!/country|lang/.test(error.message)) throw new Error(error.message);
+    runColsMissingAt = Date.now();
   }
-  const open = (runs || []).filter(r => r.status === 'rodando');
-  // Só o erro que ainda vale: uma coleta da mesma fonte que deu certo depois apaga o aviso.
-  const errors = (runs || []).filter(r => r.status === 'erro' && !(runs || []).some(o => o.source === r.source && o.status === 'pronta' && o.started_at > r.started_at)).slice(0, 3);
-  const ids = Object.values(latest).map((r: any) => r.id);
-  const { data: items } = ids.length ? await db.from('term_market_items').select('run_id, source, query, title, url, metrics, posted_at').in('run_id', ids).limit(1200) : { data: [] as any[] };
-  const of = (s: Source) => (items || []).filter(i => i.source === s).map(i => ({ ...i, title: unescapeText(i.title) }));
-  const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
-  const spentMonth = (runs || []).filter(r => r.started_at >= month.toISOString()).reduce((s, r) => s + num(r.cost_usd), 0);
+  const { data } = await build(RUN_COLS);
+  return data || [];
+}
 
-  const trends = of('trends').map(i => ({ query: i.title, change_pct: i.metrics?.change_pct ?? null, series: (i.metrics?.series || []).slice(-26), rising: i.metrics?.rising || [], top: i.metrics?.top || [] }));
+/** Última coleta de cada fonte e país do nicho, no alcance escolhido (países e língua). */
+export async function latestRuns(nicheId: string, userId: string, sc: Scope) {
+  const db = supabaseAdmin();
+  const runs = await selectRuns(cols => db.from('term_market_runs').select(cols).eq('niche_id', nicheId).order('started_at', { ascending: false }).limit(200));
+  const latest = new Map<string, any>();
+  const key = (r: any) => `${r.source}|${runCountry(r) || ''}`;
+  for (const r of runs) if (r.status === 'pronta' && SOURCES.includes(r.source as Source) && inScope(r, sc) && !latest.has(key(r))) latest.set(key(r), r);
+  // Fontes que servem a todos os nichos: vale a coleta mais nova do usuário, de qualquer nicho, no mesmo país e categoria.
+  const shared = await selectRuns(cols => db.from('term_market_runs').select(cols).eq('user_id', userId).in('source', SHARED).eq('status', 'pronta').order('started_at', { ascending: false }).limit(40));
+  for (const r of shared) if (inScope(r, sc) && !latest.has(key(r))) latest.set(key(r), r);
+  return { runs, latest: [...latest.values()] };
+}
+
+/** Resumo da última coleta de cada fonte do nicho, para a tela e para a IA. */
+export async function marketSummary(nicheId: string, userId: string, sc: Scope) {
+  const db = supabaseAdmin();
+  const { runs, latest } = await latestRuns(nicheId, userId, sc);
+  const open = runs.filter(r => r.status === 'rodando');
+  // Só o erro que ainda vale: uma coleta da mesma fonte (e país) que deu certo depois apaga o aviso.
+  const same = (a: any, b: any) => a.source === b.source && runCountry(a) === runCountry(b);
+  const errors = runs.filter(r => r.status === 'erro' && inScope(r, sc) && !runs.some(o => same(o, r) && o.status === 'pronta' && o.started_at > r.started_at)).slice(0, 4);
+  const ids = latest.map((r: any) => r.id);
+  const countryOf = new Map(latest.map((r: any) => [r.id, runCountry(r)]));
+  const { data: items } = ids.length ? await db.from('term_market_items').select('run_id, source, query, title, url, metrics, posted_at').in('run_id', ids).limit(3000) : { data: [] as any[] };
+  const of = (s: Source) => (items || []).filter(i => i.source === s).map(i => ({ ...i, title: unescapeText(i.title), country: countryOf.get(i.run_id) || null }));
+  const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
+  const spentMonth = runs.filter(r => r.started_at >= month.toISOString()).reduce((s, r) => s + num(r.cost_usd), 0);
+  const bySource: Record<string, any> = {};
+  for (const r of latest) {
+    const cur = bySource[r.source];
+    const at = r.finished_at || r.started_at;
+    bySource[r.source] = { at: !cur || at > cur.at ? at : cur.at, items: (cur?.items || 0) + num(r.items), cost: (cur?.cost || 0) + num(r.cost_usd), queries: r.queries, countries: [...(cur?.countries || []), runCountry(r)].filter(Boolean) };
+  }
+  const many = sc.countries.length > 1;
+
+  const trends = of('trends').map(i => ({ query: many && i.country ? `${i.title} · ${i.country}` : i.title, country: i.country, change_pct: i.metrics?.change_pct ?? null, series: (i.metrics?.series || []).slice(-26), rising: i.metrics?.rising || [], top: i.metrics?.top || [] }));
   const reddit = of('reddit');
   const communities = new Map<string, number>();
   for (const p of reddit) if (p.metrics?.community) communities.set(p.metrics.community, (communities.get(p.metrics.community) || 0) + 1);
@@ -295,15 +395,18 @@ export async function marketSummary(nicheId: string) {
   for (const v of tiktok) for (const h of v.metrics?.hashtags || []) tags.set(h, (tags.get(h) || 0) + num(v.metrics?.plays));
   const x = of('x');
   const amazon = of('amazon');
-  const prices = amazon.map(a => num(a.metrics?.price)).filter(x => x > 0);
+  // Preço médio só quando é uma moeda só (EUA e Reino Unido não se somam).
+  const currencies = new Set(amazon.map(a => a.metrics?.currency).filter(Boolean));
+  const prices = currencies.size > 1 ? [] : amazon.map(a => num(a.metrics?.price)).filter(x => x > 0);
   const stars = amazon.map(a => num(a.metrics?.stars)).filter(x => x > 0);
 
   return {
     enabled: apifyEnabled(),
-    running: open.map(r => ({ source: r.source, started_at: r.started_at })),
-    errors: errors.map(r => ({ source: r.source, error: r.error, at: r.started_at })),
+    running: open.map(r => ({ source: r.source, started_at: r.started_at, country: runCountry(r) })),
+    errors: errors.map(r => ({ source: r.source, error: r.error, at: r.started_at, country: runCountry(r) })),
     spent_month: Math.round(spentMonth * 100) / 100,
-    runs: Object.fromEntries(Object.entries(latest).map(([s, r]: any) => [s, { at: r.finished_at || r.started_at, items: r.items, cost: r.cost_usd, queries: r.queries }])),
+    runs: bySource,
+    scope: sc,
     trends,
     reddit: {
       posts: reddit.length,
@@ -318,7 +421,7 @@ export async function marketSummary(nicheId: string) {
         .map(v => ({ title: v.title, url: v.url, plays: num(v.metrics?.plays), likes: num(v.metrics?.likes), at: v.posted_at })),
     },
     tiktok_tags: of('tiktok_tags').sort((a, b) => num(a.metrics?.rank) - num(b.metrics?.rank))
-      .map(t => ({ tag: t.title, url: t.url, rank: num(t.metrics?.rank), views: num(t.metrics?.views), posts: num(t.metrics?.posts), direction: t.metrics?.direction || null, series: t.metrics?.series || [] })),
+      .map(t => ({ tag: t.title, country: t.country, url: t.url, rank: num(t.metrics?.rank), views: num(t.metrics?.views), posts: num(t.metrics?.posts), direction: t.metrics?.direction || null, series: t.metrics?.series || [] })),
     x: {
       tweets: x.length,
       top: [...x].sort((a, b) => num(b.metrics?.likes) + num(b.metrics?.retweets) * 2 - num(a.metrics?.likes) - num(a.metrics?.retweets) * 2).slice(0, 12)
@@ -326,10 +429,11 @@ export async function marketSummary(nicheId: string) {
     },
     amazon: {
       products: amazon.length,
+      currency: [...currencies][0] || null,
       avg_price: prices.length ? Math.round(prices.reduce((s, x) => s + x, 0) / prices.length * 100) / 100 : null,
       avg_stars: stars.length ? Math.round(stars.reduce((s, x) => s + x, 0) / stars.length * 10) / 10 : null,
       top: [...amazon].sort((a, b) => num(b.metrics?.reviews) - num(a.metrics?.reviews)).slice(0, 12)
-        .map(a => ({ title: a.title, url: a.url, price: a.metrics?.price, stars: a.metrics?.stars, reviews: num(a.metrics?.reviews), brand: a.metrics?.brand })),
+        .map(a => ({ title: a.title, url: a.url, country: a.country, price: a.metrics?.price, currency: a.metrics?.currency, stars: a.metrics?.stars, reviews: num(a.metrics?.reviews), brand: a.metrics?.brand })),
     },
   };
 }
@@ -343,20 +447,27 @@ export async function runDueMarket(deadline: number) {
   const report: any = await checkRuns({ deadline });
   if (Date.now() > deadline) return report;
   const db = supabaseAdmin();
-  const { data: niches } = await db.from('term_niches').select('id, user_id, market_queries, market_sources').eq('market_auto', true).eq('hidden', false).limit(50);
+  const base = 'id, user_id, market_queries, market_sources';
+  let { data: niches, error } = await db.from('term_niches').select(`${base}, market_countries, market_lang, market_tiktok`).eq('market_auto', true).eq('hidden', false).limit(50) as any;
+  if (error) ({ data: niches } = await db.from('term_niches').select(base).eq('market_auto', true).eq('hidden', false).limit(50) as any);
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
   report.started = [];
   for (const n of niches || []) {
     if (!n.market_queries?.length || Date.now() > deadline) continue;
-    const { data: recent } = await db.from('term_market_runs').select('source').eq('niche_id', n.id).gte('started_at', weekAgo);
-    const done = new Set((recent || []).map(r => r.source));
-    // Hashtags em alta servem a todos os nichos: uma coleta por semana por usuário.
-    const { data: shared } = await db.from('term_market_runs').select('source').eq('user_id', n.user_id).in('source', SHARED).gte('started_at', weekAgo);
-    for (const r of shared || []) done.add(r.source);
-    const next = (n.market_sources || []).find((s: string) => SOURCES.includes(s as Source) && !done.has(s));
+    const sc = scopeOf(n);
+    const recent = await selectRuns(cols => db.from('term_market_runs').select(cols).eq('niche_id', n.id).gte('started_at', weekAgo));
+    // Hashtags em alta servem a todos os nichos: uma coleta por semana por usuário, país e categoria.
+    const shared = await selectRuns(cols => db.from('term_market_runs').select(cols).eq('user_id', n.user_id).in('source', SHARED).gte('started_at', weekAgo));
+    const done = new Set([...recent, ...shared].filter(r => inScope(r, sc)).map(r => `${r.source}|${runCountry(r) || ''}`));
+    let next: { src: Source; country: string | null } | null = null;
+    for (const src of (n.market_sources || []).filter((x: string) => SOURCES.includes(x as Source)) as Source[]) {
+      const cs = PER_COUNTRY.includes(src) ? sc.countries.filter(c => src !== 'tiktok_tags' || TIKTOK_TAG_COUNTRIES.has(c)) : [null];
+      const c = cs.find(x => !done.has(`${src}|${x || ''}`));
+      if (c !== undefined) { next = { src, country: c }; break; }
+    }
     if (!next) continue;
-    try { await startRun(n.user_id, n.id, next as Source, n.market_queries); report.started.push(`${n.id}:${next}`); }
-    catch (e: any) { report.started.push(`${n.id}:${next}:erro ${e.message}`); }
+    try { await startRun(n.user_id, n.id, next.src, next.src === 'tiktok_tags' ? [sc.tiktok] : n.market_queries, { country: next.country, lang: sc.lang }); report.started.push(`${n.id}:${next.src}:${next.country || ''}`); }
+    catch (e: any) { report.started.push(`${n.id}:${next.src}:erro ${e.message}`); }
     break;
   }
   return report;
@@ -369,10 +480,11 @@ export async function runDueMarket(deadline: number) {
 export async function competitionSummary(nicheId: string) {
   const db = supabaseAdmin();
   const since = new Date(Date.now() - 60 * 24 * 3600 * 1000).toISOString();
-  const { data: runs } = await db.from('term_market_runs').select('id, source, queries, finished_at, started_at')
-    .eq('niche_id', nicheId).in('source', ['anuncios', 'transparencia']).eq('status', 'pronta').gte('started_at', since).order('started_at', { ascending: false }).limit(60);
-  const ids = (runs || []).map(r => r.id);
-  const when = new Map((runs || []).map(r => [r.id, r.finished_at || r.started_at]));
+  const runs = await selectRuns(cols => db.from('term_market_runs').select(cols)
+    .eq('niche_id', nicheId).in('source', ['anuncios', 'transparencia']).eq('status', 'pronta').gte('started_at', since).order('started_at', { ascending: false }).limit(60));
+  const countryOf = new Map(runs.map(r => [r.id, runCountry(r) || 'US']));
+  const ids = runs.map(r => r.id);
+  const when = new Map(runs.map(r => [r.id, r.finished_at || r.started_at]));
   const { data: items } = ids.length ? await db.from('term_market_items').select('run_id, source, query, title, url, metrics').in('run_id', ids).limit(3000) : { data: [] as any[] };
   const order = new Map(ids.map((id, i) => [id, i]));
   const sorted = [...(items || [])].sort((a, b) => (order.get(a.run_id) ?? 0) - (order.get(b.run_id) ?? 0));
@@ -399,11 +511,13 @@ export async function competitionSummary(nicheId: string) {
   const transp = new Map<string, any>();
   for (const i of sorted) {
     if (i.source !== 'transparencia') continue;
-    const d = domainOf(i.query) || String(i.query || '').toLowerCase();
-    if (!d) continue;
+    const dom = domainOf(i.query) || String(i.query || '').toLowerCase();
+    if (!dom) continue;
+    const country = countryOf.get(i.run_id) || 'US';
+    const d = `${dom}|${country}`;
     if (!seenRun.has(d)) seenRun.set(d, i.run_id);
     if (seenRun.get(d) !== i.run_id) continue;
-    if (!transp.has(d)) transp.set(d, { domain: d, at: when.get(i.run_id), names: new Set<string>(), ads: 0, active7: 0, first: null as string | null, longest: 0 });
+    if (!transp.has(d)) transp.set(d, { key: d, domain: dom, country, at: when.get(i.run_id), names: new Set<string>(), ads: 0, active7: 0, first: null as string | null, longest: 0 });
     const t = transp.get(d);
     t.ads++;
     if (i.title) t.names.add(i.title);
@@ -416,7 +530,7 @@ export async function competitionSummary(nicheId: string) {
   return {
     keywords: [...keywords.values()].sort((a, b) => b.advertisers - a.advertisers),
     advertisers: [...adv.values()].sort((a, b) => b.keywords.length - a.keywords.length || b.top - a.top).slice(0, 30)
-      .map(a => ({ ...a, transparency: transparency[a.domain] || null })),
+      .map(a => ({ ...a, transparency: transparency[`${a.domain}|US`] || null })),
     transparency,
   };
 }

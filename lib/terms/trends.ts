@@ -1,7 +1,7 @@
 import { supabaseAdmin } from '@/lib/googleAds/server';
 import type { Base } from './compute';
 import { isStop, titleCase, words } from './text';
-import { unescapeText } from './market';
+import { inScope, runCountry, scopeOf, selectRuns, SHARED, unescapeText } from './market';
 
 /**
  * Tendências do nicho: o que está sendo falado agora, cruzando as fontes da
@@ -31,6 +31,14 @@ const GENERIC = new Set(('loss lose losing lost weight fat diet fast quick natur
   + 'so too high low slow fast faster quick quickly keep kept disrupted drug drugs thing stuff way lot lots big small little long short full part whole'
 ).split(' '));
 
+/** Palavras vazias de outras línguas (espanhol, português, alemão, francês, italiano), para mercados fora do inglês. */
+const FOREIGN = new Set(('el la los las un una unos unas y o de del al en con por para sin sobre que como mas muy es son esta este esto estos estas ese esa lo le les se su sus mi tu yo nos ya hay ser fue cuando donde porque pero tambien todo todos todas cada '
+  + 'o a os as um uma uns umas e ou do da dos das no na nos nas em com por para sem sobre que como mais muito e sao esta este isso esse essa seu sua seus suas meu minha voce nao sim ja tem ter foi quando onde porque mas tambem tudo todos todas cada '
+  + 'der die das den dem des ein eine einer eines einem einen und oder von vom zu zum zur mit fur auf aus bei nach uber unter ist sind war wie was wer wenn dass nicht auch noch nur sehr mehr ich du sie wir ihr es sich mein dein sein ihr '
+  + 'le la les un une des du de et ou au aux en dans avec par pour sans sur que qui quoi comme plus tres est sont cette ce ces mon ton son ma ta sa mes tes ses je tu il elle nous vous ils elles pas ne aussi tout tous '
+  + 'il lo la gli le un uno una dei delle degli di da del dello della in con per senza su che come piu molto sono questa questo quello mio tuo suo non anche tutto tutti'
+).split(' '));
+
 /** Não começam nem terminam um trecho ("weight so", "so fast"). */
 const EDGE = new Set('so too very fast faster quick quickly really just also even still much many more most'.split(' '));
 
@@ -54,8 +62,8 @@ function phrases(text: string, skip: Set<string>): string[] {
   for (let n = 1; n <= 3; n++) {
     for (let i = 0; i + n <= ws.length; i++) {
       const g = ws.slice(i, i + n);
-      if (isStop(g[0]) || isStop(g[g.length - 1]) || EDGE.has(g[0]) || EDGE.has(g[g.length - 1])) continue;
-      if (g.every(w => GENERIC.has(w) || skip.has(w) || isStop(w) || /^\d+$/.test(w))) continue;
+      if (isStop(g[0]) || isStop(g[g.length - 1]) || EDGE.has(g[0]) || EDGE.has(g[g.length - 1]) || FOREIGN.has(g[0]) || FOREIGN.has(g[g.length - 1])) continue;
+      if (g.every(w => GENERIC.has(w) || skip.has(w) || isStop(w) || FOREIGN.has(w) || /^\d+$/.test(w))) continue;
       if (n === 1 && (GENERIC.has(g[0]) || skip.has(g[0]) || g[0].length < 4 || onlyCommon(g[0], skip))) continue;
       out.add(g.join(' '));
     }
@@ -74,21 +82,27 @@ function onlyCommon(tag: string, skip: Set<string>) {
   return can[tag.length];
 }
 
-async function runsOf(userId: string, nicheId: string) {
+async function runsOf(userId: string, niche: any) {
   const db = supabaseAdmin();
-  const { data: own } = await db.from('term_market_runs').select('id, source, queries, started_at').eq('niche_id', nicheId).eq('status', 'pronta')
-    .in('source', SRC.filter(s => s !== 'tiktok_tags')).order('started_at', { ascending: false }).limit(60);
-  const { data: shared } = await db.from('term_market_runs').select('id, source, queries, started_at').eq('user_id', userId).eq('status', 'pronta')
-    .eq('source', 'tiktok_tags').order('started_at', { ascending: false }).limit(2);
-  const cur: Partial<Record<Src, string>> = {}, prev: Partial<Record<Src, string>> = {};
-  const curQ: Partial<Record<Src, string>> = {};
+  const sc = scopeOf(niche);
+  const own = await selectRuns(cols => db.from('term_market_runs').select(cols).eq('niche_id', niche.id).eq('status', 'pronta')
+    .in('source', SRC.filter(s => !SHARED.includes(s as any))).order('started_at', { ascending: false }).limit(120));
+  const shared = await selectRuns(cols => db.from('term_market_runs').select(cols).eq('user_id', userId).eq('status', 'pronta')
+    .in('source', SHARED).order('started_at', { ascending: false }).limit(40));
+  // Uma coleta atual por fonte e país (só do alcance escolhido); a anterior só serve de comparação se buscou as mesmas coisas.
+  const cur = new Map<string, { id: string; src: Src; q: string }>(), prev = new Map<string, string>();
   const qkey = (q: any) => [...(q || [])].map((x: string) => x.toLowerCase().trim()).sort().join('|');
-  // A coleta anterior só serve de comparação se buscou as mesmas coisas.
-  for (const r of [...(own || []), ...(shared || [])]) {
-    const s = r.source as Src;
-    if (!cur[s]) { cur[s] = r.id; curQ[s] = qkey(r.queries); } else if (!prev[s] && qkey(r.queries) === curQ[s]) prev[s] = r.id;
+  for (const r of [...own, ...shared]) {
+    if (!inScope(r, sc)) continue;
+    const k = `${r.source}|${runCountry(r) || ''}`;
+    const c = cur.get(k);
+    if (!c) cur.set(k, { id: r.id, src: r.source as Src, q: qkey(r.queries) });
+    else if (!prev.has(k) && qkey(r.queries) === c.q) prev.set(k, r.id);
   }
-  return { cur, prev };
+  return {
+    cur: [...cur.values()].map(c => ({ id: c.id, src: c.src })),
+    prev: [...prev].map(([k, id]) => ({ id, src: k.split('|')[0] as Src })),
+  };
 }
 
 async function docsOf(runIds: string[]): Promise<Map<string, Doc[]>> {
@@ -158,14 +172,14 @@ export interface Trend {
 }
 
 export async function detectTrends(userId: string, b: Base): Promise<{ trends: Trend[]; sources: Src[] }> {
-  const { cur, prev } = await runsOf(userId, b.niche.id);
-  const docsByRun = await docsOf([...Object.values(cur), ...Object.values(prev)].filter(Boolean) as string[]);
-  const docs = SRC.flatMap(s => (cur[s] ? docsByRun.get(cur[s]!) || [] : []));
-  const before = SRC.flatMap(s => (prev[s] ? docsByRun.get(prev[s]!) || [] : []));
+  const { cur, prev } = await runsOf(userId, b.niche);
+  const docsByRun = await docsOf([...cur, ...prev].map(r => r.id));
+  const docs = cur.flatMap(r => docsByRun.get(r.id) || []);
+  const before = prev.flatMap(r => docsByRun.get(r.id) || []);
   const skip = new Set(b.niche.market_queries.flatMap(q => words(q)));
   const now = gather(docs, skip);
   const old = gather(before, skip);
-  const hadPrev = new Set(SRC.filter(s => prev[s]));
+  const hadPrev = new Set(prev.map(r => r.src));
 
   // Engajamento relativo dentro de cada fonte (uma curtida no X não vale uma view no TikTok).
   const maxEng = new Map<Src, number>();
@@ -211,7 +225,7 @@ export async function detectTrends(userId: string, b: Base): Promise<{ trends: T
     kept.push(t);
     if (kept.length >= 25) break;
   }
-  return { trends: kept.map(({ key, ...t }) => ({ ...t, phrase: STRONG.has(key) ? titleCase(t.phrase) : t.phrase })), sources: SRC.filter(s => cur[s]) };
+  return { trends: kept.map(({ key, ...t }) => ({ ...t, phrase: STRONG.has(key) ? titleCase(t.phrase) : t.phrase })), sources: SRC.filter(s => cur.some(r => r.src === s)) };
 }
 
 /** Quanto da tendência já foi testado nas campanhas do nicho (termos que contêm as palavras dela). */

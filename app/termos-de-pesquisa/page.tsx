@@ -123,31 +123,35 @@ export default function TermsPage() {
 
           <ErrorBox text={error} />
 
-          {/* Grupos (Nutra, E-com) e os nichos do grupo escolhido */}
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Grupo de nichos">
-            {GROUPS.map(g => {
-              const count = niches.filter(n => (n.category || 'nutra') === g.key).length;
-              const on = group === g.key;
-              return (
-                <button key={g.key} aria-pressed={on} onClick={() => pickGroup(g.key)}
-                  className={`h-9 px-4 rounded-lg border text-sm font-semibold inline-flex items-center gap-2 transition-colors ${on ? 'bg-brand text-white border-brand' : 'bg-surface-1 border-line-strong text-ink hover:bg-surface-2'}`}>
-                  {g.label}
-                  <span className={`text-[11px] font-medium rounded px-1.5 py-0.5 ${on ? 'bg-white/20 text-white' : 'bg-surface-3 text-ink-subtle'}`}>{count} {count === 1 ? 'nicho' : 'nichos'}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex gap-0.5 border-b border-line overflow-x-auto" role="tablist" aria-label={`Nichos de ${GROUPS.find(g => g.key === group)?.label}`}>
-            {!inGroup.length && <span className="px-1 py-2.5 text-sm text-ink-subtle">Nenhum nicho neste grupo ainda.</span>}
-            {inGroup.map(n => (
-              <button key={n.id} role="tab" aria-selected={n.id === niche} onClick={() => setNiche(n.id)}
-                className={`px-3.5 py-2.5 -mb-px border-b-2 text-sm font-medium whitespace-nowrap flex items-center gap-1.5 ${n.id === niche ? 'text-ink border-brand' : 'text-ink-subtle border-transparent hover:text-ink'}`}>
-                {n.name}{n.tags[0] ? <span className="text-[11px] font-medium text-ink-subtle bg-surface-2 rounded px-1">{n.tags[0].replace(/[[\]]/g, '')}</span> : null}
-                <span className="text-[11px] text-ink-faint">{n.campaigns.length}</span>
-              </button>
-            ))}
-            <button onClick={() => setView('ajustes')} className="px-3 py-2.5 text-sm text-ink-subtle hover:text-ink whitespace-nowrap">+ nicho</button>
+          {/* Grupo (Nutra, E-com) e, dentro dele, o nicho escolhido numa lista */}
+          <div className={`${cls.card} p-3 sm:p-4 flex flex-col sm:flex-row sm:items-end gap-3`}>
+            <div className="grid gap-1.5">
+              <span className={cls.label}>O que você anuncia</span>
+              <div role="group" aria-label="Grupo de nichos" className="inline-flex bg-surface-2 border border-line rounded-lg p-1 gap-1">
+                {GROUPS.map(g => {
+                  const count = niches.filter(n => (n.category || 'nutra') === g.key).length;
+                  const on = group === g.key;
+                  return (
+                    <button key={g.key} aria-pressed={on} onClick={() => pickGroup(g.key)}
+                      className={`h-9 px-4 flex-1 sm:flex-none rounded-md text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${on ? 'bg-brand text-white shadow-sm' : 'text-ink-muted hover:text-ink hover:bg-surface-3'}`}>
+                      {g.label}
+                      <span className={`text-[11px] font-medium rounded px-1.5 py-0.5 ${on ? 'bg-white/20 text-white' : 'bg-surface-3 text-ink-subtle'}`}>{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <label className="grid gap-1.5 flex-1 min-w-0 sm:max-w-[420px]">
+              <span className={cls.label}>Nicho para analisar</span>
+              <select value={inGroup.some(n => n.id === niche) ? niche : ''} onChange={e => setNiche(e.target.value)} disabled={!inGroup.length}
+                className="h-11 px-3 rounded-lg bg-surface-1 border border-line-strong text-[15px] font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60">
+                {!inGroup.length && <option value="">Nenhum nicho neste grupo ainda</option>}
+                {inGroup.map(n => (
+                  <option key={n.id} value={n.id}>{n.name}{n.tags[0] ? ` · ${n.tags[0].replace(/[[\]]/g, '')}` : ''} · {n.campaigns.length} {n.campaigns.length === 1 ? 'campanha' : 'campanhas'}</option>
+                ))}
+              </select>
+            </label>
+            <button onClick={() => setView('ajustes')} className={`${cls.btn} ${cls.secondary} h-11 sm:ml-auto`}>+ Novo nicho</button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">

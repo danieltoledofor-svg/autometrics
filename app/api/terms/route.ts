@@ -4,8 +4,8 @@ import { aiEnabled } from '@/lib/ai/openrouter';
 import { jevEnabled } from '@/lib/ai/jev';
 import { addDays } from '@/lib/analysis/compute';
 import { byArea, classify, listRows, loadAreas, loadBase, mapPoints, summary, suggestAreas, type Base, type PeriodDays, type TermRow } from '@/lib/terms/compute';
-import { campaignsByNiche, categoryReady, forgetCampaigns, GROUPS, isGroup, loadNiches } from '@/lib/terms/niches';
-import { apifyEnabled, checkRuns, competitionSummary, marketSummary, MAX_QUERIES, SOURCES, startRun, type Source } from '@/lib/terms/market';
+import { campaignsByNiche, categoryReady, forgetCampaigns, GROUPS, isGroup, loadNiches, scopeReady } from '@/lib/terms/niches';
+import { apifyEnabled, checkRuns, competitionSummary, COUNTRIES, isCountry, isLang, LANGS, marketSummary, MAX_COUNTRIES, MAX_QUERIES, scopeOf, SOURCES, startCollect, TIKTOK_CATS, type Source } from '@/lib/terms/market';
 import { jevTerms, lastReading, marketCross, nicheReading, testedOf, testPlan, translateMissing, translationsFor } from '@/lib/terms/ai';
 import { familyKey, hasSymbols, norm, words } from '@/lib/terms/text';
 import { detectTrends } from '@/lib/terms/trends';
@@ -132,7 +132,7 @@ export async function GET(request: Request) {
       await withTranslations(members);
       // Fora do Google: o que a última coleta trouxe com as palavras do termo.
       const ws = words(row.term).filter(w => w.length > 3 && !['weight', 'loss', 'lose', 'best', 'with', 'that', 'what', 'does'].includes(w));
-      const market = await marketSummary(b.niche.id);
+      const market = await marketSummary(b.niche.id, user.id, scopeOf(b.niche));
       const has = (text: string) => { const t = norm(text); return ws.length > 0 && ws.filter(w => t.includes(w)).length >= Math.min(2, ws.length); };
       const area = b.areas.find(a => a.id === row.area) || null;
       const jev = (await jevTerms(user.id, b).catch(() => ({} as Record<string, string>)))[row.term] || null;
@@ -160,7 +160,7 @@ export async function GET(request: Request) {
 
     if (view === 'market') {
       await checkRuns({ nicheId: b.niche.id, deadline: Date.now() + 15000 }).catch(() => null);
-      const [market, reading, comp, found] = await Promise.all([marketSummary(b.niche.id), lastReading(user.id, b.niche.id, 'mercado'), competitionSummary(b.niche.id), detectTrends(user.id, b)]);
+      const [market, reading, comp, found] = await Promise.all([marketSummary(b.niche.id, user.id, scopeOf(b.niche)), lastReading(user.id, b.niche.id, 'mercado'), competitionSummary(b.niche.id), detectTrends(user.id, b)]);
       const topics = (reading?.content?.assuntos || []).map((a: any) => ({ ...a, tested: testedOf(b, a.busca || a.assunto) }));
       // Nossos números de cada palavra conferida (termo igual, no período da tela).
       const byTerm = new Map(b.rows.map(r => [norm(r.term), r]));
@@ -173,7 +173,8 @@ export async function GET(request: Request) {
       const sold = [...b.rows].filter(r => r.sales >= 1).sort((x, y) => y.clicks - x.clicks).slice(0, 8);
       const spent = [...b.rows].filter(r => !sold.includes(r)).sort((x, y) => y.cost - x.cost).slice(0, 15 - sold.length);
       const adTerms = [...sold, ...spent].map(r => r.term);
-      return NextResponse.json({ ...common, market, competition, ad_terms: adTerms, trends: found.trends, trend_sources: found.sources, reading: reading ? { ...reading, content: { ...reading.content, assuntos: topics } } : null, sources: SOURCES });
+      return NextResponse.json({ ...common, market, competition, ad_terms: adTerms, trends: found.trends, trend_sources: found.sources, reading: reading ? { ...reading, content: { ...reading.content, assuntos: topics } } : null, sources: SOURCES,
+        options: { countries: COUNTRIES, langs: LANGS, tiktok: TIKTOK_CATS, max_countries: MAX_COUNTRIES }, scope: scopeOf(b.niche) });
     }
 
     // overview
@@ -270,7 +271,9 @@ export async function POST(request: Request) {
           if (!await own('term_niches', body.id)) return fail('Nicho não encontrado.', 404);
           await db.from('term_niches').update({ name, tags, words: ws, hidden: !!body.hidden, ...group }).eq('id', body.id);
         } else {
-          await db.from('term_niches').insert({ user_id: user.id, name, tags, words: ws, position: niches.length, ...group });
+          // E-com começa com o TikTok em alta de todas as categorias (Saúde é de Nutra).
+          const tiktok = (group as any).category === 'ecom' && scopeReady() ? { market_tiktok: '' } : {};
+          await db.from('term_niches').insert({ user_id: user.id, name, tags, words: ws, position: niches.length, ...group, ...tiktok });
         }
         forgetCampaigns(user.id);
         return NextResponse.json({ ok: true });
@@ -278,7 +281,18 @@ export async function POST(request: Request) {
       case 'market_settings': {
         if (!await own('term_niches', String(body.niche || ''))) return fail('Nicho não encontrado.', 404);
         const sources = cleanList(body.sources, SOURCES.length).filter(s => SOURCES.includes(s as Source));
-        await db.from('term_niches').update({ market_queries: cleanList(body.queries, 6), market_sources: sources, market_auto: !!body.auto }).eq('id', body.niche);
+        const basic = { market_queries: cleanList(body.queries, 6), market_sources: sources, market_auto: !!body.auto };
+        const countries = (Array.isArray(body.countries) ? body.countries : []).map((c: any) => String(c).toUpperCase()).filter(isCountry).slice(0, MAX_COUNTRIES);
+        const scope: any = {};
+        if (countries.length) scope.market_countries = countries;
+        if (isLang(body.lang)) scope.market_lang = body.lang;
+        if (typeof body.tiktok === 'string' && TIKTOK_CATS.some(c => c.id === body.tiktok)) scope.market_tiktok = body.tiktok;
+        const { error } = await db.from('term_niches').update({ ...basic, ...scope }).eq('id', body.niche);
+        if (error) {
+          if (!/market_countries|market_lang|market_tiktok/.test(error.message)) return fail(error.message);
+          await db.from('term_niches').update(basic).eq('id', body.niche);
+          if (Object.keys(scope).length) return fail('Países e língua ainda não podem ser salvos: rode migration_termos_paises.sql no SQL Editor do Supabase.');
+        }
         return NextResponse.json({ ok: true });
       }
       case 'market_collect': {
@@ -286,21 +300,17 @@ export async function POST(request: Request) {
         const n = niches.find(x => x.id === body.niche);
         if (!n) return fail('Nicho não encontrado.', 404);
         // Concorrência no Google: palavras (anúncios) ou um site (Ads Transparency), uma coleta só.
+        const sc = scopeOf(n);
         if (body.source === 'anuncios' || body.source === 'transparencia') {
           const src = body.source as Source;
-          const qs = cleanList(body.queries, MAX_QUERIES[src]);
-          await startRun(user.id, n.id, src, qs);
-          return NextResponse.json({ started: [src], errors: [] });
+          const r = await startCollect(user.id, n.id, [src], cleanList(body.queries, MAX_QUERIES[src]), sc);
+          if (!r.started.length) return fail(r.errors[0] || 'A coleta não começou.');
+          return NextResponse.json(r);
         }
         const sources = cleanList(body.sources, SOURCES.length).filter(s => SOURCES.includes(s as Source)) as Source[];
-        const list = sources.length ? sources : (n.market_sources as Source[]);
-        const started: string[] = [], errors: string[] = [];
-        for (const s of list) {
-          try { await startRun(user.id, n.id, s, n.market_queries); started.push(s); }
-          catch (e: any) { errors.push(e.message); }
-        }
-        if (!started.length) return fail(errors[0] || 'Nenhuma fonte escolhida.');
-        return NextResponse.json({ started, errors });
+        const r = await startCollect(user.id, n.id, sources.length ? sources : (n.market_sources as Source[]), n.market_queries, sc);
+        if (!r.started.length) return fail(r.errors[0] || 'Nenhuma fonte escolhida.');
+        return NextResponse.json(r);
       }
       case 'market_cross': {
         const b = await base();
