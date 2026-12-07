@@ -4,7 +4,7 @@ import { aiEnabled } from '@/lib/ai/openrouter';
 import { jevEnabled } from '@/lib/ai/jev';
 import { addDays } from '@/lib/analysis/compute';
 import { byArea, classify, listRows, loadAreas, loadBase, mapPoints, summary, suggestAreas, type Base, type PeriodDays, type TermRow } from '@/lib/terms/compute';
-import { campaignsByNiche, forgetCampaigns, loadNiches } from '@/lib/terms/niches';
+import { campaignsByNiche, categoryReady, forgetCampaigns, GROUPS, isGroup, loadNiches } from '@/lib/terms/niches';
 import { apifyEnabled, checkRuns, competitionSummary, marketSummary, MAX_QUERIES, SOURCES, startRun, type Source } from '@/lib/terms/market';
 import { jevTerms, lastReading, marketCross, nicheReading, testedOf, testPlan, translateMissing, translationsFor } from '@/lib/terms/ai';
 import { familyKey, hasSymbols, norm, words } from '@/lib/terms/text';
@@ -82,6 +82,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         niches: niches.map(n => ({ ...n, campaigns: campaigns.filter(c => c.niche === n.id).map(c => ({ id: c.id, name: c.name, via: c.via })) })),
         without: campaigns.filter(c => !c.niche).length,
+        groups: GROUPS, groups_ready: categoryReady(),
       });
     }
     if (view === 'plans') {
@@ -263,12 +264,13 @@ export async function POST(request: Request) {
         const tags = cleanList(body.tags, 10).map(t => (t.startsWith('[') ? t : `[${t}]`).toUpperCase());
         const ws = cleanList(body.words, 40).map(w => w.toLowerCase());
         if (!tags.length && !ws.length) return fail('Diga a marcação das campanhas ou as palavras dos termos deste nicho.');
+        const niches = await loadNiches(user.id);
+        const group = categoryReady() && isGroup(body.category) ? { category: body.category } : {};
         if (body.id) {
           if (!await own('term_niches', body.id)) return fail('Nicho não encontrado.', 404);
-          await db.from('term_niches').update({ name, tags, words: ws, hidden: !!body.hidden }).eq('id', body.id);
+          await db.from('term_niches').update({ name, tags, words: ws, hidden: !!body.hidden, ...group }).eq('id', body.id);
         } else {
-          const niches = await loadNiches(user.id);
-          await db.from('term_niches').insert({ user_id: user.id, name, tags, words: ws, position: niches.length });
+          await db.from('term_niches').insert({ user_id: user.id, name, tags, words: ws, position: niches.length, ...group });
         }
         forgetCampaigns(user.id);
         return NextResponse.json({ ok: true });

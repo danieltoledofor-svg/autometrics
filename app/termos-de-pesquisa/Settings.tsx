@@ -2,11 +2,13 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2, Trash2 } from 'lucide-react';
-import { api, cls, ErrorBox, int, post } from './ui';
+import { api, cls, DataTable, ErrorBox, int, post, Seg } from './ui';
+
+const GROUP_PT: Record<string, string> = { nutra: 'Nutra', ecom: 'E-com' };
 
 /** Nichos (marcações e palavras) e as áreas de cada um: criar, editar, esconder. */
 
-export function Settings({ niche, onChanged }: { niche: string; onChanged: () => void }) {
+export function Settings({ niche, group, onChanged }: { niche: string; group: string; onChanged: () => void }) {
   const [data, setData] = useState<any>(null);
   const [areas, setAreas] = useState<any[]>([]);
   const [edit, setEdit] = useState<any>(null);
@@ -39,29 +41,33 @@ export function Settings({ niche, onChanged }: { niche: string; onChanged: () =>
       <section>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div><h2 className={cls.h2}>Nichos</h2><p className={cls.help}>A campanha entra no nicho pela marcação no nome; sem marcação, pelos termos que mais trazem clique. {data.without > 0 ? `${int(data.without)} campanhas não caíram em nenhum nicho.` : ''}</p></div>
-          <button onClick={() => setEdit({ name: '', tags: '', words: '' })} className={`${cls.btn} ${cls.secondary}`}>Novo nicho</button>
+          <button onClick={() => setEdit({ name: '', tags: '', words: '', category: group })} className={`${cls.btn} ${cls.primary}`}>Novo nicho</button>
         </div>
-        {edit && <NicheForm edit={edit} setEdit={setEdit} busy={busy} onSave={() => save({ action: 'niche_save', ...edit }, () => setEdit(null))} />}
-        <div className={`${cls.card} overflow-x-auto`}>
-          <table className="w-full border-collapse">
-            <thead><tr><th className={cls.th}>Nicho</th><th className={`${cls.th} !text-left`}>Marcações</th><th className={`${cls.th} !text-left`}>Palavras dos termos</th><th className={cls.th}>Campanhas</th><th className={cls.th} /></tr></thead>
-            <tbody>{data.niches.map((n: any) => (
-              <React.Fragment key={n.id}>
-                <tr className={`hover:bg-surface-2 ${n.hidden ? 'opacity-50' : ''}`}>
-                  <td className={`${cls.td} text-ink`}>{n.name}{n.hidden ? ' (escondido)' : ''}</td>
-                  <td className={`${cls.td} !text-left text-ink-muted`}>{n.tags.join(' ') || '—'}</td>
-                  <td className={`${cls.td} !text-left text-ink-muted max-w-[320px] truncate`} title={n.words.join(', ')}>{n.words.join(', ') || '—'}</td>
-                  <td className={cls.td}><button onClick={() => setShowCamps(showCamps === n.id ? '' : n.id)} className="text-brand-text hover:underline">{n.campaigns.length}</button></td>
-                  <td className={cls.td}><button onClick={() => setEdit({ id: n.id, name: n.name, tags: n.tags.join(', '), words: n.words.join(', '), hidden: n.hidden })} className={`${cls.btn} ${cls.quiet} h-7`}>Editar</button></td>
-                </tr>
-                {showCamps === n.id && (
-                  <tr><td colSpan={5} className="px-3 py-2 border-t border-line text-[12px] text-ink-muted">
-                    {n.campaigns.length ? n.campaigns.map((c: any) => <span key={c.id} className="inline-block mr-3">{c.name} <span className="text-ink-subtle">({c.via === 'marcacao' ? 'marcação' : 'pelos termos'})</span></span>) : 'Nenhuma campanha.'}
-                  </td></tr>
-                )}
-              </React.Fragment>
-            ))}</tbody>
-          </table>
+        {!data.groups_ready && <p className="mb-2 rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-[13px] text-ink-muted">Para separar os nichos em Nutra e E-com, rode o arquivo <code className="text-ink">migration_termos_grupos.sql</code> no SQL Editor do Supabase. Até lá, todos ficam em Nutra.</p>}
+        {edit && <NicheForm edit={edit} setEdit={setEdit} busy={busy} groupsReady={!!data.groups_ready} onSave={() => save({ action: 'niche_save', ...edit }, () => setEdit(null))} />}
+        <div className="space-y-4">
+          {['nutra', 'ecom'].map(g => {
+            const list = data.niches.filter((n: any) => (n.category || 'nutra') === g);
+            return (
+              <div key={g}>
+                <h3 className="text-[13px] font-semibold text-ink mb-1.5">{GROUP_PT[g]} <span className="font-normal text-ink-subtle">· {list.length} {list.length === 1 ? 'nicho' : 'nichos'}</span></h3>
+                <div className={`${cls.card} overflow-hidden`}>
+                  <DataTable label={`Nichos de ${GROUP_PT[g]}`} rows={list} rowKey={(n: any) => n.id} empty="Nenhum nicho neste grupo. Crie um em “Novo nicho”." cols={[
+                    { key: 'name', label: 'Nicho', text: true, main: true, min: '160px', cell: (n: any) => <span className={n.hidden ? 'opacity-50' : ''}><span className="text-ink font-medium">{n.name}</span>{n.hidden ? <span className="text-ink-subtle"> (escondido)</span> : null}</span> },
+                    { key: 'tags', label: 'Marcações', text: true, cell: (n: any) => <span className="text-ink-muted">{n.tags.join(' ') || '—'}</span> },
+                    { key: 'words', label: 'Palavras dos termos', text: true, wide: true, min: '240px', cell: (n: any) => <span className="text-ink-muted">{n.words.join(', ') || '—'}</span> },
+                    { key: 'camps', label: 'Campanhas', text: true, wide: true, min: '120px', cell: (n: any) => (
+                      <>
+                        <button onClick={() => setShowCamps(showCamps === n.id ? '' : n.id)} className="text-brand-text hover:underline">{n.campaigns.length} {showCamps === n.id ? '▲' : '▼'}</button>
+                        {showCamps === n.id && <ul className="mt-1.5 space-y-1 text-[12px] text-ink-muted">{n.campaigns.length ? n.campaigns.map((c: any) => <li key={c.id}>{c.name} <span className="text-ink-subtle">({c.via === 'marcacao' ? 'marcação' : 'pelos termos'})</span></li>) : <li>Nenhuma campanha.</li>}</ul>}
+                      </>
+                    ) },
+                    { key: 'edit', label: 'Ações', text: true, cell: (n: any) => <button onClick={() => setEdit({ id: n.id, name: n.name, tags: n.tags.join(', '), words: n.words.join(', '), hidden: n.hidden, category: n.category || 'nutra' })} className={`${cls.btn} ${cls.secondary} h-7`}>Editar</button> },
+                  ]} />
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -107,9 +113,14 @@ export function Settings({ niche, onChanged }: { niche: string; onChanged: () =>
   );
 }
 
-function NicheForm({ edit, setEdit, busy, onSave }: { edit: any; setEdit: (v: any) => void; busy: boolean; onSave: () => void }) {
+function NicheForm({ edit, setEdit, busy, onSave, groupsReady }: { edit: any; setEdit: (v: any) => void; busy: boolean; onSave: () => void; groupsReady: boolean }) {
   return (
     <div className={`${cls.card} p-4 mb-3 grid gap-3 md:grid-cols-[1fr_1fr_2fr] items-end`}>
+      <div className="md:col-span-3 flex flex-wrap items-center gap-2">
+        <span className={cls.label}>Grupo</span>
+        <Seg label="Grupo do nicho" value={edit.category || 'nutra'} onChange={v => setEdit({ ...edit, category: v })} options={[{ key: 'nutra', label: 'Nutra' }, { key: 'ecom', label: 'E-com' }]} />
+        {!groupsReady && <span className={cls.help}>(vale depois da migração)</span>}
+      </div>
       <label className="grid gap-1"><span className={cls.label}>Nome</span><input autoFocus className={cls.input} value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} placeholder="Ex.: Tinnitus" /></label>
       <label className="grid gap-1"><span className={cls.label}>Marcações no nome da campanha</span><input className={cls.input} value={edit.tags} onChange={e => setEdit({ ...edit, tags: e.target.value })} placeholder="[TIN], [TINNITUS]" /></label>
       <label className="grid gap-1"><span className={cls.label}>Palavras dos termos (para campanha sem marcação)</span><input className={cls.input} value={edit.words} onChange={e => setEdit({ ...edit, words: e.target.value })} placeholder="tinnitus, ringing in ears" /></label>

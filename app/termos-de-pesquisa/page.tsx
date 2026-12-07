@@ -33,6 +33,7 @@ const NAV = [
 ];
 const HERE = '/termos-de-pesquisa';
 const SAVED = 'autometrics_termos';
+const GROUPS = [{ key: 'nutra', label: 'Nutra' }, { key: 'ecom', label: 'E-com' }];
 type View = 'campanhas' | 'mercado' | 'plano' | 'ajustes';
 
 export default function TermsPage() {
@@ -41,6 +42,7 @@ export default function TermsPage() {
   const [email, setEmail] = useState('');
   const [niches, setNiches] = useState<any[]>([]);
   const [niche, setNiche] = useState('');
+  const [group, setGroup] = useState('nutra');
   const [days, setDays] = useState(30);
   const [view, setView] = useState<View>('campanhas');
   const [meta, setMeta] = useState<any>(null);
@@ -54,12 +56,13 @@ export default function TermsPage() {
       const s = JSON.parse(localStorage.getItem(SAVED) || '{}');
       if ([7, 30, 90].includes(s.days)) setDays(s.days);
       if (typeof s.niche === 'string') setNiche(s.niche);
+      if (s.group === 'nutra' || s.group === 'ecom') setGroup(s.group);
       if (['campanhas', 'mercado', 'plano', 'ajustes'].includes(s.view)) setView(s.view);
     } catch { /* primeira vez */ }
     supabase.auth.getSession().then(({ data: { session } }) => setEmail(session?.user?.email || ''));
   }, []);
   useEffect(() => { applyTheme(theme); }, [theme]);
-  useEffect(() => { try { localStorage.setItem(SAVED, JSON.stringify({ niche, days, view })); } catch { /* sem armazenamento */ } }, [niche, days, view]);
+  useEffect(() => { try { localStorage.setItem(SAVED, JSON.stringify({ niche, days, view, group })); } catch { /* sem armazenamento */ } }, [niche, days, view, group]);
 
   const loadNiches = useCallback(async () => {
     const { ok, body } = await api('/api/terms?view=niches');
@@ -70,10 +73,18 @@ export default function TermsPage() {
   }, []);
   useEffect(() => { if (authChecked) loadNiches(); }, [authChecked, loadNiches, tick]);
   const onMeta = useCallback((m: any) => setMeta(m), []);
+  useEffect(() => {
+    if (!niches.length || niches.some(n => n.id === niche && (n.category || 'nutra') === group)) return;
+    const list = niches.filter(n => (n.category || 'nutra') === group);
+    setNiche(list.find(n => n.campaigns.length)?.id || list[0]?.id || '');
+  }, [niches, group, niche]);
 
   const isDark = theme === 'dark';
   const navItem = 'w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors';
   const current = niches.find(n => n.id === niche);
+  const inGroup = niches.filter(n => (n.category || 'nutra') === group);
+  const firstOf = (g: string) => { const list = niches.filter(n => (n.category || 'nutra') === g); return list.find(n => n.campaigns.length)?.id || list[0]?.id || ''; };
+  const pickGroup = (g: string) => { setGroup(g); if (!niches.some(n => n.id === niche && (n.category || 'nutra') === g)) setNiche(firstOf(g)); };
 
   if (!authChecked) return <div className="min-h-screen bg-canvas" />;
   return (
@@ -112,9 +123,24 @@ export default function TermsPage() {
 
           <ErrorBox text={error} />
 
-          {/* Nichos */}
-          <div className="flex gap-0.5 border-b border-line overflow-x-auto" role="tablist" aria-label="Nichos">
-            {niches.map(n => (
+          {/* Grupos (Nutra, E-com) e os nichos do grupo escolhido */}
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Grupo de nichos">
+            {GROUPS.map(g => {
+              const count = niches.filter(n => (n.category || 'nutra') === g.key).length;
+              const on = group === g.key;
+              return (
+                <button key={g.key} aria-pressed={on} onClick={() => pickGroup(g.key)}
+                  className={`h-9 px-4 rounded-lg border text-sm font-semibold inline-flex items-center gap-2 transition-colors ${on ? 'bg-brand text-white border-brand' : 'bg-surface-1 border-line-strong text-ink hover:bg-surface-2'}`}>
+                  {g.label}
+                  <span className={`text-[11px] font-medium rounded px-1.5 py-0.5 ${on ? 'bg-white/20 text-white' : 'bg-surface-3 text-ink-subtle'}`}>{count} {count === 1 ? 'nicho' : 'nichos'}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex gap-0.5 border-b border-line overflow-x-auto" role="tablist" aria-label={`Nichos de ${GROUPS.find(g => g.key === group)?.label}`}>
+            {!inGroup.length && <span className="px-1 py-2.5 text-sm text-ink-subtle">Nenhum nicho neste grupo ainda.</span>}
+            {inGroup.map(n => (
               <button key={n.id} role="tab" aria-selected={n.id === niche} onClick={() => setNiche(n.id)}
                 className={`px-3.5 py-2.5 -mb-px border-b-2 text-sm font-medium whitespace-nowrap flex items-center gap-1.5 ${n.id === niche ? 'text-ink border-brand' : 'text-ink-subtle border-transparent hover:text-ink'}`}>
                 {n.name}{n.tags[0] ? <span className="text-[11px] font-medium text-ink-subtle bg-surface-2 rounded px-1">{n.tags[0].replace(/[[\]]/g, '')}</span> : null}
@@ -132,7 +158,7 @@ export default function TermsPage() {
           {niche && view === 'campanhas' && <Overview key={`${niche}-${tick}`} niche={niche} days={days} onMeta={onMeta} openSettings={() => setView('ajustes')} />}
           {niche && view === 'mercado' && <Market niche={niche} days={days} />}
           {niche && view === 'plano' && <Plan niche={niche} nicheName={current?.name || ''} currency={meta?.currency} />}
-          {view === 'ajustes' && <Settings niche={niche} onChanged={() => setTick(t => t + 1)} />}
+          {view === 'ajustes' && <Settings niche={niche} group={group} onChanged={() => setTick(t => t + 1)} />}
         </div>
       </main>
 

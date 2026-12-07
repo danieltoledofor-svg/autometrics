@@ -17,12 +17,17 @@ import { containsPhrase, norm } from './text';
  * entra pelo nicho da outra marcação ou pelos termos.
  */
 
+/** Grupos acima dos nichos: o que se anuncia (suplemento ou produto físico). */
+export const GROUPS = [{ key: 'nutra', label: 'Nutra' }, { key: 'ecom', label: 'E-com' }] as const;
+export type Group = typeof GROUPS[number]['key'];
+export const isGroup = (v: any): v is Group => GROUPS.some(g => g.key === v);
+
 export interface Niche {
-  id: string; name: string; tags: string[]; words: string[]; position: number; hidden: boolean;
+  id: string; name: string; tags: string[]; words: string[]; position: number; hidden: boolean; category: Group;
   areas_seeded: boolean; market_queries: string[]; market_auto: boolean; market_sources: string[];
 }
 
-export const DEFAULT_NICHES: Omit<Niche, 'id' | 'position' | 'hidden' | 'areas_seeded' | 'market_queries' | 'market_auto' | 'market_sources'>[] = [
+export const DEFAULT_NICHES: Omit<Niche, 'id' | 'position' | 'hidden' | 'category' | 'areas_seeded' | 'market_queries' | 'market_auto' | 'market_sources'>[] = [
   { name: 'Emagrecimento', tags: ['[WL]'], words: ['weight', 'lose weight', 'weight loss', 'belly fat', 'burn fat', 'fat burner', 'slim', 'diet', 'ozempic', 'mounjaro', 'wegovy', 'glp-1', 'metabolism', 'bariatric', 'emagrecer', 'adelgazar', 'bajar de peso'] },
   { name: 'Memória', tags: ['[MEM]', '[MEMORY]'], words: ['memory', 'brain', 'dementia', 'alzheimer', 'forgetful', 'cognitive', 'memoria'] },
   { name: 'Neuropatia', tags: ['[NEURO]'], words: ['neuropathy', 'nerve pain', 'nerve', 'tingling', 'numbness', 'neuropatia'] },
@@ -35,16 +40,25 @@ export const DEFAULT_NICHES: Omit<Niche, 'id' | 'position' | 'hidden' | 'areas_s
 ];
 
 const NICHE_COLS = 'id, name, tags, words, position, hidden, areas_seeded, market_queries, market_auto, market_sources';
+/** Coluna do grupo (migration_termos_grupos.sql). Sem ela, tudo fica em Nutra. */
+let missingAt = 0;
+const hasCategory = () => Date.now() - missingAt > 10 * 60 * 1000; // tenta de novo a cada 10 min, para pegar a migração rodada
+export const categoryReady = () => hasCategory();
 
 export async function loadNiches(userId: string): Promise<Niche[]> {
   const db = supabaseAdmin();
-  const { data, error } = await db.from('term_niches').select(NICHE_COLS).eq('user_id', userId).order('position');
+  const cols: string = hasCategory() ? `${NICHE_COLS}, category` : NICHE_COLS;
+  let { data, error }: { data: any[] | null; error: any } = await db.from('term_niches').select(cols).eq('user_id', userId).order('position');
+  if (error && /category/.test(error.message)) {
+    missingAt = Date.now();
+    ({ data, error } = await db.from('term_niches').select(NICHE_COLS).eq('user_id', userId).order('position'));
+  }
   if (error) throw new Error(/term_niches|areas_seeded|market_/.test(error.message) ? 'MIGRATION' : error.message);
-  if (data && data.length) return data as Niche[];
+  if (data && data.length) return (data as any[]).map(n => ({ ...n, category: isGroup(n.category) ? n.category : 'nutra' })) as Niche[];
   const rows = DEFAULT_NICHES.map((n, i) => ({ ...n, user_id: userId, position: i }));
   const ins = await db.from('term_niches').insert(rows).select(NICHE_COLS);
   if (ins.error) throw new Error(ins.error.message);
-  return (ins.data || []).sort((a: any, b: any) => a.position - b.position) as Niche[];
+  return (ins.data || []).sort((a: any, b: any) => a.position - b.position).map((n: any) => ({ ...n, category: 'nutra' })) as Niche[];
 }
 
 export interface Campaign { id: string; name: string; currency: string; niche: string | null; via: 'marcacao' | 'termos' | null }

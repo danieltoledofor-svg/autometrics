@@ -32,7 +32,8 @@ ALTER TABLE public.term_niches
   ADD COLUMN IF NOT EXISTS areas_seeded   BOOLEAN NOT NULL DEFAULT false,  -- áreas iniciais já criadas pelo sistema
   ADD COLUMN IF NOT EXISTS market_queries TEXT[]  NOT NULL DEFAULT '{}',   -- o que buscar fora do Google
   ADD COLUMN IF NOT EXISTS market_sources TEXT[]  NOT NULL DEFAULT '{trends,reddit}',
-  ADD COLUMN IF NOT EXISTS market_auto    BOOLEAN NOT NULL DEFAULT false;  -- coleta sozinha 1 vez por semana
+  ADD COLUMN IF NOT EXISTS market_auto    BOOLEAN NOT NULL DEFAULT false,  -- coleta sozinha 1 vez por semana
+  ADD COLUMN IF NOT EXISTS category       TEXT    NOT NULL DEFAULT 'nutra'; -- grupo: 'nutra' | 'ecom'
 CREATE INDEX IF NOT EXISTS term_niches_user ON public.term_niches (user_id);
 
 CREATE TABLE IF NOT EXISTS public.term_areas (
