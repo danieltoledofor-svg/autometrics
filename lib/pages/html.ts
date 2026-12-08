@@ -201,7 +201,10 @@ export function applyReplacements(html: string, pairs: { from: string; to: strin
   const keep = (u: string) => { kept.push(u); return `\u0000AM${kept.length - 1}\u0000`; };
   let out = html
     .replace(/<(?:img|source|video|audio|script|iframe)\b[^>]*>/gi, tag => tag.replace(/(\s(?:src|srcset|data-src|data-srcset|poster)\s*=\s*)(["'])(.*?)\2/gi, (_m, a, q, v) => `${a}${q}${keep(v)}${q}`))
-    .replace(/(<link\b[^>]*?\shref\s*=\s*)(["'])(.*?)\2/gi, (_m, a, q, v) => `${a}${q}${keep(v)}${q}`)
+    // <link> de arquivo (estilo, ícone, fonte) fica no site de origem; canonical, shortlink e feed recebem o domínio novo.
+    .replace(/<link\b[^>]*>/gi, tag => /\srel\s*=\s*["']?(?:canonical|shortlink|alternate|amphtml)\b/i.test(tag)
+      ? tag
+      : tag.replace(/(\shref\s*=\s*)(["'])(.*?)\2/i, (_m, a, q, v) => `${a}${q}${keep(v)}${q}`))
     .replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (_m, q, v) => `url(${q}${keep(v)}${q})`);
   const counts = pairs.map(p => {
     const from = (p.from || '').trim();
