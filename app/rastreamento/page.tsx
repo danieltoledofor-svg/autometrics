@@ -13,6 +13,7 @@ import { styles } from './shared';
 import { VisitsTab, type UnmatchedSale } from './VisitsTab';
 import { EventsTab } from './EventsTab';
 import { InstallTab } from './InstallTab';
+import { appDay } from '@/lib/tracking/platformClock';
 
 /**
  * Rastreamento: do clique à venda em todas as campanhas. Os cliques e as
@@ -50,7 +51,7 @@ const NAV = [
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
 
 const SAVED = 'autometrics_rastreamento';
-const dayStr = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dayStr = appDay;
 const validDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 const qty = (v: number) => Number(v || 0).toLocaleString('pt-BR');
 const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : '');

@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabaseClient';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthGuard } from '@/lib/useAuthGuard';
+import { appDay } from '@/lib/tracking/platformClock';
 
 
 export default function ManualEntryPage() {
@@ -17,7 +18,7 @@ export default function ManualEntryPage() {
 
   // Estados do Formulário
   const [selectedProductId, setSelectedProductId] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => appDay());
   const [currency, setCurrency] = useState('BRL');
 
   const [formData, setFormData] = useState({

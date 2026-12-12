@@ -54,6 +54,7 @@ import { CampaignGroupsBar } from '@/app/components/CampaignGroupsBar';
 import { CampaignTable, DOT, LEVELS, loadLevel, loadSort, saveLevel, saveSort, toneOf, type Level, type Sort, type Tone } from './CampaignTable';
 import { googleTaxOn } from '@/lib/googleAdsTax';
 import { Inter } from 'next/font/google';
+import { appNow } from '@/lib/tracking/platformClock';
 
 // Fonte do guia visual (DESIGN.md), nas telas já migradas.
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
@@ -216,7 +217,7 @@ export default function ProductsPage() {
     if (prodData && prodData.length > 0) {
        let startDateStr = '';
        let endDateStr = '';
-       const today = new Date();
+       const today = appNow();
        
        if (dFilter === 'today') {
          startDateStr = getLocalYYYYMMDD(today);

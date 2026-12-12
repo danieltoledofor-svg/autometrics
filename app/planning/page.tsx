@@ -24,6 +24,7 @@ import { useTablePrefs } from '@/app/components/table/useTablePrefs';
 import { cellPad, TableControls, Th, widthStyle } from '@/app/components/table/tableUi';
 import { googleTaxOn, googleTaxNote } from '@/lib/googleAdsTax';
 import { Inter } from 'next/font/google';
+import { appNow } from '@/lib/tracking/platformClock';
 
 // Fonte do guia visual (DESIGN.md), nas telas já migradas.
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
@@ -161,7 +162,7 @@ export default function PlanningPage() {
       setUser(session.user);
 
       // 2. Data local e Presets
-      setNewCost(prev => ({ ...prev, date: getLocalYYYYMMDD(new Date()) }));
+      setNewCost(prev => ({ ...prev, date: getLocalYYYYMMDD(appNow()) }));
 
       // 3. Preferências
       const savedTheme = localStorage.getItem('autometrics_theme') as 'dark' | 'light';
@@ -302,9 +303,9 @@ export default function PlanningPage() {
   const handlePresetChange = (preset: string) => {
     setDateRange(preset);
     localStorage.setItem('autometrics_date_range', preset);
-    const now = new Date();
-    let start = new Date();
-    let end = new Date();
+    const now = appNow();
+    let start = appNow();
+    let end = appNow();
 
     if (preset === 'today') { /* hoje */ }
     else if (preset === 'yesterday') { start.setDate(now.getDate() - 1); end.setDate(now.getDate() - 1); }
@@ -357,7 +358,7 @@ export default function PlanningPage() {
     setLoading(true);
     
     // Cálculo do período anterior para Comparativo Progressivo
-    const hojeISO = getLocalYYYYMMDD(new Date());
+    const hojeISO = getLocalYYYYMMDD(appNow());
     const sDate = new Date(safeDay(startDate, hojeISO) + "T00:00:00");
     const eDate = new Date(safeDay(endDate, hojeISO) + "T23:59:59");
     const diffTime = Math.abs(eDate.getTime() - sDate.getTime());
@@ -578,7 +579,7 @@ export default function PlanningPage() {
     // -----------------------------------
 
     // Projeções
-    const today = new Date();
+    const today = appNow();
     const currentMonthKey = startDate.slice(0, 7);
     const isCurrentMonth = currentMonthKey === getLocalYYYYMMDD(today).slice(0, 7);
     const daysInMonth = new Date(parseInt(currentMonthKey.split('-')[0]), parseInt(currentMonthKey.split('-')[1]), 0).getDate();
@@ -689,7 +690,7 @@ export default function PlanningPage() {
     const val = newCost.type === 'revenue' ? -Math.abs(Number(newCost.amount)) : Math.abs(Number(newCost.amount));
     const { error } = await supabase.from('additional_costs').insert([{ date: newCost.date, description: newCost.description, currency: newCost.currency, user_id: userId, amount: val }]);
     if (error) { alert('Não foi possível salvar o extra: ' + error.message + '. Tente de novo.'); return; }
-    setNewCost({ date: getLocalYYYYMMDD(new Date()), description: '', amount: 0, currency: 'BRL', type: 'cost' });
+    setNewCost({ date: getLocalYYYYMMDD(appNow()), description: '', amount: 0, currency: 'BRL', type: 'cost' });
     setIsCostModalOpen(false);
     fetchData(userId);
   };

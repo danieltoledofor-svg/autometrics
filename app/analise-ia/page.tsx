@@ -11,6 +11,7 @@ import { Logo } from '@/app/components/Logo';
 import { MemoryCard } from './MemoryCard';
 import { Inter } from 'next/font/google';
 import { VoiceButton } from '@/app/components/VoiceButton';
+import { appDay } from '@/lib/tracking/platformClock';
 
 // Fonte do guia visual (DESIGN.md), nas telas já migradas.
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
@@ -27,7 +28,7 @@ const PERIODS = [
   { key: 'today', label: 'Hoje' }, { key: 'd2', label: '2 dias' }, { key: 'd3', label: '3 dias' },
   { key: 'd7', label: '7 dias' }, { key: 'all', label: 'Todo o período' }, { key: 'custom', label: 'Personalizado' },
 ];
-const dayStr = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dayStr = appDay;
 const validDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 const NAV = [
   { href: '/dashboard', Icon: LayoutGrid, label: 'Dashboard', short: 'Dashboard' },

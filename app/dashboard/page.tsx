@@ -31,6 +31,7 @@ import { spendAlert } from '@/lib/alerts/spendRule';
 import { lossAlert, turnAlert, type DaySum } from '@/lib/alerts/marginRules';
 import { googleTaxOn, googleTaxNote } from '@/lib/googleAdsTax';
 import { Inter } from 'next/font/google';
+import { appNow, clockOf } from '@/lib/tracking/platformClock';
 
 // Fonte do guia visual (DESIGN.md). Por enquanto só na Dashboard, a primeira tela migrada.
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
@@ -275,7 +276,7 @@ export default function DashboardPage() {
       if (fromDate) {
         sixtyDaysAgoStr = fromDate;
       } else {
-        const sixtyDaysAgo = new Date();
+        const sixtyDaysAgo = appNow();
         sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
         sixtyDaysAgoStr = getLocalYYYYMMDD(sixtyDaysAgo);
       }
@@ -342,9 +343,9 @@ export default function DashboardPage() {
   const handlePresetChange = (preset: string) => {
     setDateRange(preset);
     localStorage.setItem('autometrics_date_range', preset);
-    const now = new Date();
-    let start = new Date();
-    let end = new Date();
+    const now = appNow();
+    let start = appNow();
+    let end = appNow();
 
     if (preset === 'today') { /* hoje */ }
     else if (preset === 'yesterday') { start.setDate(now.getDate() - 1); end.setDate(now.getDate() - 1); }
@@ -593,7 +594,7 @@ export default function DashboardPage() {
   // Campanha que hoje já gastou bem mais que o normal dela. A regra é a mesma
   // do alerta pelo Telegram (lib/alerts/spendRule). Valores na moeda da conta.
   const [seenAlerts, setSeenAlerts] = useState<string[]>([]);
-  const todayStr = getLocalYYYYMMDD(new Date());
+  const todayStr = getLocalYYYYMMDD(appNow());
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('autometrics_alerts_seen') || '{}');
@@ -608,9 +609,9 @@ export default function DashboardPage() {
 
   const spendAlerts = useMemo(() => {
     if (loading || !metrics.length) return [];
-    const from = new Date(); from.setDate(from.getDate() - 7);
+    const from = appNow(); from.setDate(from.getDate() - 7);
     const fromStr = getLocalYYYYMMDD(from);
-    const now = new Date();
+    const now = appNow();
     const dayPart = (now.getHours() * 60 + now.getMinutes()) / 1440;
     const byProduct = new Map<string, { today: number; sales: number; past: number; days: number }>();
     for (const row of metrics) {
@@ -651,9 +652,9 @@ export default function DashboardPage() {
 
   const marginAlerts = useMemo(() => {
     if (loading || !metrics.length) return [];
-    const y = new Date(); y.setDate(y.getDate() - 1);
+    const y = appNow(); y.setDate(y.getDate() - 1);
     const yesterdayStr = getLocalYYYYMMDD(y);
-    const hourNow = new Date().getHours();
+    const hourNow = appNow().getHours();
     const empty = (): DaySum => ({ cost: 0, revenue: 0, refunds: 0, sales: 0 });
     const byProduct = new Map<string, { today: DaySum; yesterday: DaySum }>();
     for (const row of metrics) {
@@ -1005,7 +1006,7 @@ export default function DashboardPage() {
                 <div className="flex-1 min-w-0">
                   <Link href={`/products/${s.productId}`} target="_blank" rel="noopener noreferrer" className="text-[13px] font-medium break-words text-ink hover:underline">{s.productName}</Link>
                   <div className="text-xs text-ink-subtle">
-                    <span className="font-medium text-pos tabular-nums">{saleMoney(s.amount, s.currency)}</span> · {s.platform} · {new Date(s.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às')}
+                    <span className="font-medium text-pos tabular-nums">{saleMoney(s.amount, s.currency)}</span> · {s.platform} · {new Date(s.at).toLocaleString('pt-BR', { timeZone: clockOf(s.platform), day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às')}
                   </div>
                 </div>
                 <button onClick={() => closeSale(s.id)} className="shrink-0 px-2.5 py-1 rounded-md text-xs font-medium border border-line text-ink-subtle hover:text-ink hover:bg-surface-2 transition-colors">

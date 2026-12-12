@@ -41,6 +41,7 @@ import { toView, type ItemSalesPayload, type TrackedSales } from '@/lib/metrics/
 import { customValue } from '@/lib/metrics/formula';
 import { useLiveMetrics } from '@/lib/useLiveMetrics';
 import { googleTaxOn, googleTaxNote } from '@/lib/googleAdsTax';
+import { appNow } from '@/lib/tracking/platformClock';
 
 
 function getLocalYYYYMMDD(date: Date) {
@@ -178,7 +179,7 @@ export default function ProductDetailPage() {
 
   // Data pré-selecionada ao abrir o Lançamento Rápido. Os valores do dia são
   // carregados pelo próprio QuickEntryModal, o mesmo usado no dashboard.
-  const [manualEntryDate, setManualEntryDate] = useState(getLocalYYYYMMDD(new Date()));
+  const [manualEntryDate, setManualEntryDate] = useState(getLocalYYYYMMDD(appNow()));
 
   // Colunas, larguras e densidade da tabela ficam salvas no usuário.
   const overviewPrefs = useTablePrefs('overview', { legacyColumnsKey: 'autometrics_visible_columns' });
@@ -239,7 +240,7 @@ export default function ProductDetailPage() {
     fetchLiveDollar();
 
     // 2. Data Inicial
-    setManualEntryDate(getLocalYYYYMMDD(new Date()));
+    setManualEntryDate(getLocalYYYYMMDD(appNow()));
     const savedDateRange = localStorage.getItem('autometrics_date_range');
     if (savedDateRange) {
       if (savedDateRange === 'custom') {
@@ -336,9 +337,9 @@ export default function ProductDetailPage() {
   const handlePresetChange = (preset: string) => {
     setDateRange(preset);
     localStorage.setItem('autometrics_date_range', preset);
-    const now = new Date();
-    let start = new Date();
-    let end = new Date();
+    const now = appNow();
+    let start = appNow();
+    let end = appNow();
 
     if (preset === 'today') { /* hoje */ }
     else if (preset === 'yesterday') { start.setDate(now.getDate() - 1); end.setDate(now.getDate() - 1); }

@@ -56,3 +56,30 @@ export function dayInClock(zone: string, at: Date = new Date()): string {
 export function timeInClock(zone: string, at: Date = new Date()): string {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: zone, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(at).replace(',', '');
 }
+
+/**
+ * Relógio das telas: o da BuyGoods (Nova York). "Hoje", "ontem", "este mês" e a
+ * hora do dia nas telas seguem este relógio, e não o do computador de quem usa.
+ * Assim, de onde o usuário estiver (Brasil, Espanha...), o dia da tela é o mesmo
+ * dia das vendas na BuyGoods e no painel.
+ */
+export const APP_CLOCK = DEFAULT_CLOCKS.buygoods;
+
+/**
+ * "Agora" no relógio das telas, como um Date cujos campos locais (getDate,
+ * getHours...) são os do relógio. Use no lugar de `new Date()` para montar dias.
+ * Não use para gravar instantes: serve só para contas de dia e hora.
+ */
+export function appNow(zone: string = APP_CLOCK): Date {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  return new Date(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+}
+
+/** Dia (AAAA-MM-DD) no relógio das telas, `offset` dias a partir de hoje. */
+export function appDay(offset = 0): string {
+  const d = appNow();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
