@@ -133,7 +133,7 @@ export function FastDeliveryAlerts({ selectedMcc }: { selectedMcc: string }) {
               <div className="flex flex-wrap items-baseline gap-x-2">
                 <span className="text-[13px] font-medium text-ink">{a.name}</span>
                 <span className="text-xs text-ink-subtle">{mccOf(a.mcc)}{a.new_account ? ' · conta nova' : ''}</span>
-                <span className="text-xs text-pos">{a.best ? SPEED_NAME[a.best] : ''} em {a.fast_launches} de {a.launches} {a.launches === 1 ? 'subida' : 'subidas'}</span>
+                <span className="text-xs text-pos">Rápida em {a.fast_launches} de {a.launches} {a.launches === 1 ? 'subida' : 'subidas'}{a.best === 'muito_rapida' ? ' · a melhor foi muito rápida' : ''}</span>
               </div>
               {launchesOf(a.customer_id).filter(l => l.result && isFast(l.result.speed)).slice(0, 3).map(l => (
                 <div key={l.key} className="text-xs text-ink-subtle">
