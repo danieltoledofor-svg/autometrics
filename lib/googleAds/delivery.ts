@@ -153,7 +153,7 @@ export async function loadDelivery(userId: string): Promise<{ launches: Launch[]
           // O histórico do Google só aceita os últimos 30 dias; 29 deixa folga de fuso.
           const start = dayIn(now - 29 * 24 * HOUR, acc.time_zone || null);
           const rows = await search(ctx, `SELECT change_event.change_date_time, change_event.campaign FROM change_event
-            WHERE change_event.change_date_time >= '${start} 00:00:00'
+            WHERE change_event.change_date_time >= '${start} 00:00:00' AND change_event.change_date_time <= '${dayIn(now, acc.time_zone || null)} 23:59:59'
               AND change_event.change_resource_type = 'CAMPAIGN' AND change_event.resource_change_operation = 'CREATE'
             ORDER BY change_event.change_date_time DESC LIMIT 1000`);
           calls++;
