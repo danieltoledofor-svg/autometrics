@@ -22,6 +22,7 @@ import { closeAllSales, closeSale, usePendingSales } from '@/lib/saleAlerts';
 import { Logo } from '@/app/components/Logo';
 import { resolveCampaignStatus, resolveProductStatus, STATUS_SEVERITY, type CampaignStatus } from '@/lib/campaignStatus';
 import { CampaignStatusToggle } from '@/app/components/CampaignStatusToggle';
+import { FastDeliveryAlerts } from '@/app/components/FastDeliveryAlerts';
 import { QuickEntryModal, type QuickEntryTarget } from '@/app/components/QuickEntryModal';
 import { METRIC_SORTS, loadMetricSort, saveMetricSort, sortByMetric, type MetricSort } from '@/lib/metricSort';
 import { MAIN_BLOCK, blockName, blockOf } from '@/lib/campaignGroups';
@@ -1159,6 +1160,9 @@ export default function DashboardPage() {
             })}
           </div>
         )}
+
+        {/* ── CONTAS COM ENTREGA RÁPIDA ── lib/alerts/fastDelivery */}
+        <FastDeliveryAlerts selectedMcc={selectedMcc} />
         </div>
 
         {/* ── MOBILE KPI GRID 2x2 (hidden on desktop) ── */}
