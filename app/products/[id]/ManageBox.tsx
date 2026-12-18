@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Loader2, Plus, X } from 'lucide-react';
+import { Loader2, Plus, ShieldCheck, X } from 'lucide-react';
 import type { Ui } from '@/app/components/metrics/ColumnPicker';
 import { SweepPicker, type PickKind } from '@/app/components/SweepPicker';
 import { currentPages, planOf, validPage, type PagePlace } from '@/lib/googleAds/pageUrl';
+import { exemptionId, type PolicyExemption } from '@/lib/googleAds/exemption';
 import { AiWriter, KeywordsField, parseKeywords, keywordProblem, type AssetPick, type Match } from './NewGroupParts';
 
 /**
@@ -85,6 +86,42 @@ export function RowAction({ label, onClick, busy, danger }: { label: string; onC
 }
 export function ResultLine({ result }: { result: Result }) {
   return result ? <div className={`text-xs ${result.ok ? 'text-pos' : 'text-neg'}`}>{result.text}</div> : null;
+}
+
+/** As recusas por política de um pedido, e as exceções já pedidas nele. */
+export interface Refusals { list: PolicyExemption[]; sent: PolicyExemption[] }
+/** Da resposta do Google: o que mostrar na caixa de exceção (null quando a recusa não é por política). */
+export const refusalsOf = (body: any, sent: PolicyExemption[]): Refusals | null => (Array.isArray(body?.excecoes) && body.excecoes.length ? { list: body.excecoes, sent } : null);
+/**
+ * Palavra-chave recusada por política: mostra qual política e deixa mandar o mesmo pedido com exceção.
+ * Se aparecer outra política na volta, o pedido seguinte leva as duas. Some o botão quando o Google recusa
+ * a própria exceção.
+ */
+export function ExemptionBox({ refusals, busy, onAsk, ui }: { refusals: Refusals | null; busy: boolean; onAsk: (all: PolicyExemption[]) => void; ui: Ui }) {
+  if (!refusals) return null;
+  const { list, sent } = refusals, had = new Set(sent.map(exemptionId));
+  const fresh = list.filter(e => !had.has(exemptionId(e))), denied = list.filter(e => had.has(exemptionId(e)));
+  const quote = (e: PolicyExemption) => (e.tipo === 'PHRASE' ? `"${e.texto}"` : e.tipo === 'EXACT' ? `[${e.texto}]` : e.texto);
+  return (
+    <div className="rounded-lg border border-warn/40 bg-warn/5 px-3 py-2.5 text-xs space-y-2">
+      <div className={`font-semibold ${ui.textHead}`}>{denied.length ? 'O Google recusou também o pedido de exceção' : 'Recusa por política: dá para pedir exceção'}</div>
+      <ul className={`space-y-1 ${ui.textHead}`}>
+        {list.map(e => (
+          <li key={exemptionId(e)}><span className="font-mono">{quote(e)}</span> · {e.nome || e.politica}
+            {!denied.length && e.aceita === false && <span className="text-warn"> · o Google indica que esta política não aceita exceção, mas dá para tentar</span>}
+          </li>
+        ))}
+      </ul>
+      {denied.length
+        ? <div className={ui.textMuted}>Nesta política ele não abre exceção por aqui. Tire {denied.length > 1 ? 'estas palavras' : 'esta palavra'} ou tente outra forma de escrever.</div>
+        : <>
+          <button type="button" onClick={() => onAsk([...sent, ...fresh])} disabled={busy} className={styles(ui).solid}>
+            {busy ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} aria-hidden="true" />} Pedir exceção ao Google e tentar de novo
+          </button>
+          <div className={ui.textMuted}>O mesmo pedido vai de novo, com a exceção. Se o Google aceitar, ele ainda pode revisar e reprovar a palavra depois.</div>
+        </>}
+    </div>
+  );
 }
 function Frame({ title, onClose, ui, children }: { title: string; onClose: () => void; ui: Ui; children: React.ReactNode }) {
   return (
@@ -213,6 +250,7 @@ export function GroupForm({ manage, ui, productId, campaignName, copyFrom, renam
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>(null);
   const symbol = manage.currency === 'BRL' ? 'R$' : manage.currency === 'EUR' ? '€' : 'US$';
+  const [refusals, setRefusals] = useState<Refusals | null>(null);
   // Grupo novo: palavras-chave, anúncio e (opcional) sitelinks e frases de destaque do próprio grupo.
   const [kwText, setKwText] = useState('');
   const [plain, setPlain] = useState<Match>('PHRASE');
@@ -228,6 +266,7 @@ export function GroupForm({ manage, ui, productId, campaignName, copyFrom, renam
   const usual = useUsualAd(manage, productId, fresh);
   useEffect(() => { if (usual && !url) { setUrl(usual.url); setPath1(p => p || usual.caminho1); setPath2(p => p || usual.caminho2); } }, [usual]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { setRefusals(null); }, [kwText, plain, copy]);
   const keywords = parseKeywords(kwText, plain);
   const kwProblem = keywords.map(k => keywordProblem(k.text)).find(Boolean);
   const adGap = adMissing(titles, descs, url, path1, path2);
@@ -245,19 +284,19 @@ export function GroupForm({ manage, ui, productId, campaignName, copyFrom, renam
   const toggleAsset = (a: AssetPick) => setAssets(list => (list.some(x => assetKey(x) === assetKey(a)) ? list.filter(x => assetKey(x) !== assetKey(a)) : [...list, a]));
   const linkOk = linkDraft.texto.trim() && count(linkDraft.texto) <= 25 && count(linkDraft.desc1) <= 35 && count(linkDraft.desc2) <= 35 && !!linkDraft.desc1.trim() === !!linkDraft.desc2.trim();
 
-  const submit = async () => {
+  const submit = async (excecoes: PolicyExemption[] = []) => {
     setBusy(true); setResult(null);
     const page = url.trim();
     const r = rename ? await manage.send('grupo_nome', { group_id: rename.id, name })
       : await manage.send('grupo_novo', {
-        name, target: Number(target.replace(',', '.')) || null, copy_from: copy && copyFrom ? copyFrom.id : null, paused,
+        name, target: Number(target.replace(',', '.')) || null, copy_from: copy && copyFrom ? copyFrom.id : null, paused, excecoes,
         ...(fresh ? {
           keywords: keywords.map(k => ({ text: k.text, match: k.match })),
           ad: { titulos: titles.filter(t => t.trim()), descricoes: descs.filter(t => t.trim()), url: page, caminho1: path1.trim(), caminho2: path2.trim() },
           assets: assets.map(a => ({ ...a, url: page })),
         } : {}),
       });
-    setBusy(false);
+    setBusy(false); setRefusals(refusalsOf(r.body, excecoes));
     setResult({ ok: r.ok, text: r.ok ? `${rename ? 'Grupo renomeado' : 'Grupo criado'}: ${r.text}.${!rename && copy ? ' As palavras-chave e os anúncios copiados aparecem nas abas na próxima coleta (até 1 hora).' : ''}${fresh ? ' O Google ainda vai analisar o anúncio.' : ''}` : r.text });
     if (r.ok) { await manage.loadGroups(); onDone(); }
   };
@@ -333,12 +372,13 @@ export function GroupForm({ manage, ui, productId, campaignName, copyFrom, renam
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t pt-3 border-transparent">
-        <button onClick={submit} disabled={busy || !!missing} className={s.solid}>{busy && <Loader2 size={13} className="animate-spin" />} {rename ? 'Renomear' : fresh ? `Criar grupo com ${keywords.length} ${keywords.length === 1 ? 'palavra-chave' : 'palavras-chave'} e o anúncio` : 'Criar grupo'}</button>
+        <button onClick={() => submit()} disabled={busy || !!missing} className={s.solid}>{busy && <Loader2 size={13} className="animate-spin" />} {rename ? 'Renomear' : fresh ? `Criar grupo com ${keywords.length} ${keywords.length === 1 ? 'palavra-chave' : 'palavras-chave'} e o anúncio` : 'Criar grupo'}</button>
         <button onClick={onClose} className={s.ghost}>{result?.ok ? 'Fechar' : 'Cancelar'}</button>
         {missing && <span className="text-xs text-warn">{missing}</span>}
       </div>
       {fresh && <div className={`text-[11px] ${ui.textMuted}`}>Vai tudo num pedido só ao Google: grupo, palavras-chave, anúncio{assets.length ? ', sitelinks e frases' : ''}. Se ele recusar qualquer parte, nada é criado e o motivo aparece aqui.</div>}
       <ResultLine result={result} />
+      <ExemptionBox refusals={refusals} busy={busy || !!missing} onAsk={submit} ui={ui} />
     </Frame>
   );
 }
@@ -362,17 +402,20 @@ export function KeywordForm({ manage, ui, productId, initial, list, onList, grou
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>(null);
   useEffect(() => { if (!group && manage.groups[0]) setGroup(manage.groups[0].id); }, [group, manage.groups]);
+  const [refusals, setRefusals] = useState<Refusals | null>(null);
+  // Mudou a lista, o tipo ou o grupo: a recusa anterior já não vale para este pedido.
+  useEffect(() => { setRefusals(null); }, [text, match, group]);
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   const items = picker ? parseKeywords(text, match) : [];
   const size = picker ? items.length : lines.length;
   const problem = picker ? items.map(k => keywordProblem(k.text)).find(Boolean) : null;
   const groupName = manage.groups.find(g => g.id === group)?.nome || '';
 
-  const submit = async () => {
+  const submit = async (excecoes: PolicyExemption[] = []) => {
     setBusy(true); setResult(null);
-    const r = await manage.send('palavra_nova', picker ? { group_id: group, items } : { group_id: group, texts: lines, match });
-    setBusy(false);
-    setResult({ ok: r.ok, text: r.ok ? `${size > 1 ? 'Incluídas' : 'Incluída'}: ${r.text}${r.body.skipped ? `. ${r.body.skipped} já ${r.body.skipped === 1 ? 'estava' : 'estavam'} no grupo.` : ''}` : r.text });
+    const r = await manage.send('palavra_nova', { group_id: group, excecoes, ...(picker ? { items } : { texts: lines, match }) });
+    setBusy(false); setRefusals(refusalsOf(r.body, excecoes));
+    setResult({ ok: r.ok, text: r.ok ? `${size > 1 ? 'Incluídas' : 'Incluída'}: ${r.text}${r.body.skipped ? `. ${r.body.skipped} já ${r.body.skipped === 1 ? 'estava' : 'estavam'} no grupo.` : ''}${excecoes.length ? '. Entrou com pedido de exceção: o Google ainda pode revisar.' : ''}` : r.text });
     if (r.ok) { setText(''); onDone(); }
   };
   return (
@@ -394,11 +437,12 @@ export function KeywordForm({ manage, ui, productId, initial, list, onList, grou
           </select>
         )}
         {!picker && <GroupSelect groups={manage.groups} value={group} onChange={setGroup} cls={`${s.input} max-w-[260px]`} />}
-        <button onClick={submit} disabled={busy || !size || !group || !!problem} className={s.solid}>{busy && <Loader2 size={13} className="animate-spin" />} Incluir {size > 1 ? `${size} palavras-chave` : 'palavra-chave'}{picker && groupName ? ` no grupo ${groupName}` : ''}</button>
+        <button onClick={() => submit()} disabled={busy || !size || !group || !!problem} className={s.solid}>{busy && <Loader2 size={13} className="animate-spin" />} Incluir {size > 1 ? `${size} palavras-chave` : 'palavra-chave'}{picker && groupName ? ` no grupo ${groupName}` : ''}</button>
         {picker && <button onClick={onClose} className={s.ghost}>{result?.ok ? 'Fechar' : 'Cancelar'}</button>}
       </div>
       <div className={`text-[11px] ${ui.textMuted}`}>{fromTerms ? 'Clique em "+ Palavra-chave" em outros termos da tabela para juntar à lista, ou escreva uma por linha, e peça tudo de uma vez. ' : ''}{picker ? 'As coladas de outro grupo entram com o mesmo tipo de lá. ' : 'Escreva só o texto, sem aspas nem colchetes: o tipo escolhido cuida disso. '}A palavra-chave entra ativa.</div>
       <ResultLine result={result} />
+      <ExemptionBox refusals={refusals} busy={busy} onAsk={submit} ui={ui} />
     </Frame>
   );
 }

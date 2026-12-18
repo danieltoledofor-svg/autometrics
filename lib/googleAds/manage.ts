@@ -2,6 +2,7 @@ import { search, mutate, mutateAll, type AdsContext, type MutateProblem } from '
 import { baseOf, planOf, validPage, type PagePlace } from '@/lib/googleAds/pageUrl';
 import { count } from '@/lib/campaignBuilder/rules';
 import { placeName } from '@/lib/campaignBuilder/names';
+import { exemptionId, type PolicyExemption } from '@/lib/googleAds/exemption';
 
 /**
  * Montagem da campanha pelo Autometrics, dentro do Google Ads: grupos de
@@ -22,14 +23,47 @@ export type Match = 'EXACT' | 'PHRASE' | 'BROAD';
 export const keywordLabel = (text: string, match: string) => (match === 'PHRASE' ? `"${text}"` : match === 'EXACT' ? `[${text}]` : text);
 
 /** Erro com o texto do Google, para a rota devolver como recusa. */
-export class Refused extends Error {}
-const explain = (problems: MutateProblem[]) => problems.map(p => `${p.message}${p.field ? ` (${p.field})` : ''}`).join(' · ').slice(0, 600);
+export class Refused extends Error {
+  /** Palavras-chave barradas por política, com a chave que o Google pede para abrir exceção. */
+  excecoes: PolicyExemption[];
+  constructor(message: string, excecoes: PolicyExemption[] = []) { super(message); this.excecoes = excecoes; }
+}
+const policyText = (p: MutateProblem) => `política “${p.policy!.name || 'sem nome'}”${p.policy!.description ? `: ${p.policy!.description}` : ''}`;
+/** Os motivos da recusa. Quando é política numa palavra-chave, diz qual palavra e qual política. */
+const explain = (problems: MutateProblem[], operations: any[]) => [...new Set(problems.map(p => {
+  const word = wordOf(operations, p);
+  if (p.policy) return `${word ? `${keywordLabel(word.text, word.matchType)} · ` : ''}${policyText(p)}`;
+  return `${p.message}${p.field ? ` (${p.field})` : ''}`;
+}))].join(' · ').slice(0, 600);
+/** A palavra-chave (não negativa) da operação que falhou. */
+function wordOf(operations: any[], p: MutateProblem): { text: string; matchType: Match } | null {
+  const op = p.operation !== null ? operations[p.operation] : operations.length === 1 ? operations[0] : null;
+  const create = op?.adGroupCriterionOperation?.create;
+  return create?.keyword && !create.negative ? create.keyword : null;
+}
+/** O que dá para mandar de volta ao Google como pedido de exceção. */
+function exemptionsOf(problems: MutateProblem[], operations: any[]): PolicyExemption[] {
+  const out = new Map<string, PolicyExemption>();
+  for (const p of problems) {
+    const word = wordOf(operations, p), key = p.policy?.key;
+    if (!word || !key) continue;
+    const e = { texto: word.text, tipo: word.matchType, politica: key.policyName, trecho: key.violatingText, nome: p.policy!.name, descricao: p.policy!.description, aceita: p.policy!.exemptible };
+    out.set(exemptionId(e), e);
+  }
+  return [...out.values()];
+}
+/** A inclusão de uma palavra-chave, já com os pedidos de exceção dela, se houver. */
+function keywordOperation(create: Record<string, any>, excecoes: PolicyExemption[] = []) {
+  const { text, matchType } = create.keyword;
+  const keys = create.negative ? [] : excecoes.filter(e => e.tipo === matchType && clean(e.texto).toLowerCase() === clean(text).toLowerCase());
+  return { adGroupCriterionOperation: { create, ...(keys.length ? { exemptPolicyViolationKeys: keys.map(e => ({ policyName: e.politica, violatingText: e.trecho })) } : {}) } };
+}
 /** Ensaio e, se aceito, a criação de verdade — tudo num pedido só, que entra inteiro ou não entra. */
 async function both(ctx: AdsContext, operations: any[]): Promise<any[]> {
   const rehearsal = await mutateAll(ctx, operations, true);
-  if (rehearsal.problems.length) throw new Refused(explain(rehearsal.problems));
+  if (rehearsal.problems.length) throw new Refused(explain(rehearsal.problems, operations), exemptionsOf(rehearsal.problems, operations));
   const done = await mutateAll(ctx, operations, false);
-  if (done.problems.length) throw new Refused(explain(done.problems));
+  if (done.problems.length) throw new Refused(explain(done.problems, operations), exemptionsOf(done.problems, operations));
   return done.results;
 }
 
@@ -48,7 +82,7 @@ async function groupOf(ctx: AdsContext, campaignId: string, groupId: string): Pr
  * Inclui palavras-chave num grupo, cada uma com o seu tipo (frase, exata, ampla): escritas, vindas de um termo de
  * pesquisa ou copiadas de outro grupo. As que o grupo já tem, com o mesmo tipo, ficam de fora.
  */
-export async function addKeywords(ctx: AdsContext, campaignId: string, groupId: string, items: { text: string; match: Match }[]) {
+export async function addKeywords(ctx: AdsContext, campaignId: string, groupId: string, items: { text: string; match: Match }[], excecoes: PolicyExemption[] = []) {
   if (items.some(k => !MATCH.has(k.match))) throw new Error('Tipo de correspondência não reconhecido.');
   const wanted = [...new Map(items.map(k => ({ text: clean(k.text), match: k.match })).filter(k => k.text).map(k => [`${k.text.toLowerCase()}|${k.match}`, k])).values()];
   if (!wanted.length) throw new Error('Escreva pelo menos uma palavra-chave.');
@@ -63,11 +97,9 @@ export async function addKeywords(ctx: AdsContext, campaignId: string, groupId: 
   const have = new Set(existing.map(r => `${String(r.adGroupCriterion?.keyword?.text || '').toLowerCase()}|${r.adGroupCriterion?.keyword?.matchType}`));
   const fresh = wanted.filter(k => !have.has(`${k.text.toLowerCase()}|${k.match}`));
   if (!fresh.length) throw new Error(wanted.length === 1 ? 'Esta palavra-chave já está no grupo, com esse tipo de correspondência.' : 'Todas essas palavras-chave já estão no grupo.');
-  const operations = fresh.map(k => ({ create: { adGroup: group.resource, status: 'ENABLED', keyword: { text: k.text, matchType: k.match } } }));
-  await mutate(ctx, 'adGroupCriteria', operations, true);
-  const done = await mutate(ctx, 'adGroupCriteria', operations, false);
+  const results = await both(ctx, fresh.map(k => keywordOperation({ adGroup: group.resource, status: 'ENABLED', keyword: { text: k.text, matchType: k.match } }, excecoes)));
   // "grupo~palavra" de cada uma, na ordem do pedido: é como a tela identifica a palavra-chave.
-  const out = fresh.map((k, i) => ({ text: k.text, match: k.match, key: String(done?.results?.[i]?.resourceName || '').split('/').pop() || '' })).filter(x => /^\d+~\d+$/.test(x.key));
+  const out = fresh.map((k, i) => ({ text: k.text, match: k.match, key: String(results[i]?.adGroupCriterionResult?.resourceName || '').split('/').pop() || '' })).filter(x => /^\d+~\d+$/.test(x.key));
   return { added: fresh.map(k => keywordLabel(k.text, k.match)), items: out, skipped: wanted.length - fresh.length, group: group.name, calls: 4 };
 }
 
@@ -77,7 +109,7 @@ export async function addKeywords(ctx: AdsContext, campaignId: string, groupId: 
  * mesma situação e mesmo lance, quando ela tinha lance próprio) e retira a antiga. Se uma parte falhar,
  * nada muda. A palavra nova começa com os números do zero.
  */
-export async function changeKeywordMatch(ctx: AdsContext, campaignId: string, entityId: string, match: Match) {
+export async function changeKeywordMatch(ctx: AdsContext, campaignId: string, entityId: string, match: Match, excecoes: PolicyExemption[] = []) {
   if (!MATCH.has(match)) throw new Error('Tipo de correspondência não reconhecido.');
   if (!/^\d+~\d+$/.test(entityId)) throw new Error('Palavra-chave não reconhecida.');
   const [groupId] = entityId.split('~');
@@ -98,10 +130,8 @@ export async function changeKeywordMatch(ctx: AdsContext, campaignId: string, en
   const create: Record<string, any> = { adGroup: group.resource, status: old.status === 'PAUSED' ? 'PAUSED' : 'ENABLED', keyword: { text, matchType: match } };
   if (Number(old.cpcBidMicros) > 0) create.cpcBidMicros = String(old.cpcBidMicros);
   if (old.finalUrls?.length) create.finalUrls = old.finalUrls;
-  const operations = [{ create }, { remove: resource }];
-  await mutate(ctx, 'adGroupCriteria', operations, true);
-  const done = await mutate(ctx, 'adGroupCriteria', operations, false);
-  const key = String(done?.results?.[0]?.resourceName || '').split('/').pop() || '';
+  const results = await both(ctx, [keywordOperation(create, excecoes), { adGroupCriterionOperation: { remove: resource } }]);
+  const key = String(results[0]?.adGroupCriterionResult?.resourceName || '').split('/').pop() || '';
   return { before: keywordLabel(text, old.keyword?.matchType), label: keywordLabel(text, match), text, key, status: create.status as string, group: group.name, calls: 4 };
 }
 
@@ -187,7 +217,7 @@ function assetProblem(a: GroupAsset): string | null {
  * as negativas do grupo e os anúncios de pesquisa responsivos que não foram removidos. A meta de CPA é a
  * informada, ou a do grupo copiado quando nada é informado; em branco, o grupo segue a meta da campanha.
  */
-export async function createGroup(ctx: AdsContext, campaignId: string, input: { name: string; target?: number | null; copyFrom?: string; paused?: boolean; keywords?: GroupKeyword[]; ad?: AdInput | null; assets?: GroupAsset[] }) {
+export async function createGroup(ctx: AdsContext, campaignId: string, input: { name: string; target?: number | null; copyFrom?: string; paused?: boolean; keywords?: GroupKeyword[]; ad?: AdInput | null; assets?: GroupAsset[]; excecoes?: PolicyExemption[] }) {
   const name = clean(input.name);
   if (!name || count(name) > 255) throw new Error('Dê um nome ao grupo.');
   const ownKeywords = [...new Map((input.keywords || []).map(k => ({ text: clean(k.text), match: MATCH.has(k.match) ? k.match : 'PHRASE' as Match }))
@@ -234,8 +264,8 @@ export async function createGroup(ctx: AdsContext, campaignId: string, input: { 
     for (const r of criteria) {
       const c = r.adGroupCriterion || {};
       if (!c.keyword?.text) continue;
-      operations.push({ adGroupCriterionOperation: { create: { adGroup: group, keyword: { text: c.keyword.text, matchType: c.keyword.matchType || 'BROAD' },
-        ...(c.negative ? { negative: true } : { status: c.status === 'PAUSED' ? 'PAUSED' : 'ENABLED' }) } } });
+      operations.push(keywordOperation({ adGroup: group, keyword: { text: c.keyword.text, matchType: c.keyword.matchType || 'BROAD' },
+        ...(c.negative ? { negative: true } : { status: c.status === 'PAUSED' ? 'PAUSED' : 'ENABLED' }) }, input.excecoes));
       if (!c.negative) keywords++;
     }
     for (const r of adRows) {
@@ -254,7 +284,7 @@ export async function createGroup(ctx: AdsContext, campaignId: string, input: { 
   }
   let titles: string[] = [], descs: string[] = [], sitelinks = 0, callouts = 0;
   if (!source && input.ad) {
-    for (const k of ownKeywords) operations.push({ adGroupCriterionOperation: { create: { adGroup: group, status: 'ENABLED', keyword: { text: k.text, matchType: k.match } } } });
+    for (const k of ownKeywords) operations.push(keywordOperation({ adGroup: group, status: 'ENABLED', keyword: { text: k.text, matchType: k.match } }, input.excecoes));
     keywords = ownKeywords.length;
     const ad = input.ad;
     titles = ad.titulos.map(clean).filter(Boolean); descs = ad.descricoes.map(clean).filter(Boolean);
@@ -720,9 +750,9 @@ export async function swapPage(ctx: AdsContext, campaignId: string, input: { de:
     rehearsals++;
     if (!again.problems.length) { operations = second; rehearsal = again; recreated = true; }
   }
-  if (rehearsal.problems.length) throw new Refused(explain(rehearsal.problems));
+  if (rehearsal.problems.length) throw new Refused(explain(rehearsal.problems, operations));
   const done = await mutateAll(ctx, operations, false);
-  if (done.problems.length) throw new Refused(explain(done.problems));
+  if (done.problems.length) throw new Refused(explain(done.problems, operations));
 
   const ads = chosen.filter(c => c.x.place.tipo === 'anuncio'), sitelinks = chosen.filter(c => c.x.place.tipo === 'sitelink');
   const fresh = sitelinks.filter(c => recreated || c.x.place.outros > 0).length;

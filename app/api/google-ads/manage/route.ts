@@ -4,6 +4,7 @@ import { addUsage } from '@/lib/googleAds/sync';
 import { GoogleAdsError, search } from '@/lib/googleAds/client';
 import { campaignAccess, canEdit, setKeywordStatus } from '@/lib/googleAds/edit';
 import { addCampaignAsset, addKeywords, changeKeywordMatch, addLocation, createAd, createGroup, readAdDetail, readAds, readCampaignAssets, readGroupKeywords, readLocations, readPagePlaces, checkPage, swapPage, Refused, removeCampaignAsset, removeLocation, renameGroup, setAdStatus, setGroupStatus, updateAd, type Match } from '@/lib/googleAds/manage';
+import { readExemptions } from '@/lib/googleAds/exemption';
 import { adviseAd } from '@/lib/googleAds/adAdvice';
 import { aiEnabled } from '@/lib/ai/openrouter';
 
@@ -40,6 +41,9 @@ export const maxDuration = 60;
  *   pagina_trocar    { de, para, itens: [{ id, url }] }    troca a página nos anúncios e sitelinks marcados, num pedido só
  *   local_novo       { geo_id, excluir }
  *   local_remover    { id, confirmar_mundo? }
+ *
+ * palavra_nova, palavra_tipo e grupo_novo aceitam `excecoes`: quando o Google recusa uma palavra-chave por
+ * política, a resposta traz `excecoes`, e a tela manda a mesma lista de volta para pedir exceção.
  *
  * Cada pedido passa por um ensaio no Google antes de valer e fica registrado em google_ads_actions.
  * Só para os logins liberados (lib/googleAds/editors).
@@ -92,6 +96,7 @@ export async function POST(request: Request) {
   const { user, access } = o, { ctx, campaignId } = access;
   const action = String(body.action || '');
   const status = body.status === 'ENABLED' ? 'ENABLED' : 'PAUSED';
+  const excecoes = readExemptions(body.excecoes);
   const list = (v: any, max: number) => (Array.isArray(v) ? v : String(v ?? '').split('\n')).map(x => String(x ?? '')).slice(0, max);
   let kind = action, target = '', key = '', calls = 0, extra: Record<string, any> = {};
 
@@ -115,12 +120,12 @@ export async function POST(request: Request) {
       const items = Array.isArray(body.items)
         ? body.items.slice(0, 250).map((k: any) => ({ text: String(k?.text || ''), match: (['EXACT', 'PHRASE', 'BROAD'].includes(k?.match) ? k.match : 'PHRASE') as Match }))
         : list(body.texts, 200).map(text => ({ text, match }));
-      const r = await addKeywords(ctx, campaignId, String(body.group_id || ''), items);
+      const r = await addKeywords(ctx, campaignId, String(body.group_id || ''), items, excecoes);
       target = `${r.added.slice(0, 6).join(', ')}${r.added.length > 6 ? ` e mais ${r.added.length - 6}` : ''} (grupo ${r.group})`; calls = r.calls; extra = { added: r.added.length, skipped: r.skipped };
       await mirror(r.items.map(k => ({ level: 'keyword', entity_id: k.key, ad_group_id: k.key.split('~')[0], name: k.text, status: 'ENABLED', details: { match_type: k.match } })));
     } else if (action === 'palavra_tipo') {
       const match = (['EXACT', 'PHRASE', 'BROAD'].includes(body.match) ? body.match : '') as Match;
-      const r = await changeKeywordMatch(ctx, campaignId, String(body.keyword || ''), match);
+      const r = await changeKeywordMatch(ctx, campaignId, String(body.keyword || ''), match, excecoes);
       target = `${r.before} → ${r.label} (grupo ${r.group})`; key = String(body.keyword); calls = r.calls; extra = { key: r.key };
       await patch('keyword', String(body.keyword), { status: 'REMOVED' });
       if (/^\d+~\d+$/.test(r.key)) await mirror([{ level: 'keyword', entity_id: r.key, ad_group_id: r.key.split('~')[0], name: r.text, status: r.status, details: { match_type: match } }]);
@@ -135,6 +140,7 @@ export async function POST(request: Request) {
         keywords: (Array.isArray(body.keywords) ? body.keywords : []).slice(0, 250).map((k: any) => ({ text: String(k?.text || ''), match: String(k?.match || 'PHRASE') as Match })),
         ad: a ? { titulos: list(a.titulos, 20), descricoes: list(a.descricoes, 8), url: String(a.url || ''), caminho1: String(a.caminho1 || '').trim(), caminho2: String(a.caminho2 || '').trim() } : null,
         assets: (Array.isArray(body.assets) ? body.assets : []).slice(0, 40).map((x: any) => ({ tipo: x?.tipo === 'destaque' ? 'destaque' as const : 'sitelink' as const, texto: String(x?.texto || ''), desc1: String(x?.desc1 || ''), desc2: String(x?.desc2 || ''), url: String(x?.url || '') })),
+        excecoes,
       });
       const parts = [`${r.keywords} ${r.keywords === 1 ? 'palavra-chave' : 'palavras-chave'}`, `${r.ads} ${r.ads === 1 ? 'anúncio' : 'anúncios'}`,
         r.sitelinks ? `${r.sitelinks} ${r.sitelinks === 1 ? 'sitelink' : 'sitelinks'}` : '', r.callouts ? `${r.callouts} ${r.callouts === 1 ? 'frase de destaque' : 'frases de destaque'}` : ''].filter(Boolean).join(', ');
@@ -211,14 +217,16 @@ export async function POST(request: Request) {
       target = r.label; key = String(body.id); calls = r.calls; extra = { locations: r.locations };
     } else return NextResponse.json({ error: 'Ação desconhecida.' }, { status: 400 });
 
+    const shown = target;
+    if (excecoes.length) target = `com pedido de exceção: ${target}`;
     await save(true, null);
     await addUsage(calls).catch(() => {});
-    return NextResponse.json({ success: true, target, ...extra });
+    return NextResponse.json({ success: true, target: shown, ...extra });
   } catch (e: any) {
     // Tirar o último local incluído faz a campanha rodar no mundo todo: a tela pede a confirmação.
     if (e instanceof Refused && e.message === 'MUNDO') return NextResponse.json({ confirm: 'mundo', error: 'Este é o único local incluído. Sem ele, a campanha passa a aparecer no mundo todo (menos os locais excluídos).' }, { status: 409 });
     const refused = e instanceof GoogleAdsError || e instanceof Refused;
     if (refused) await save(false, String(e.message).slice(0, 1000));
-    return NextResponse.json({ error: refused ? `O Google recusou: ${e.message}` : e.message }, { status: refused ? 502 : 400 });
+    return NextResponse.json({ error: refused ? `O Google recusou: ${e.message}` : e.message, ...(e instanceof Refused && e.excecoes.length ? { excecoes: e.excecoes } : {}) }, { status: refused ? 502 : 400 });
   }
 }

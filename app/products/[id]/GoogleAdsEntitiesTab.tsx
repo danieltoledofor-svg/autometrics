@@ -8,9 +8,10 @@ import type { Ui } from '@/app/components/metrics/ColumnPicker';
 import type { CustomColumnsApi } from '@/app/components/metrics/useCustomColumns';
 import type { DayRow } from '@/lib/metrics/dimension';
 import { adGroupKey, adKey, groupSales, keywordKey, type TrackedSales } from '@/lib/metrics/itemSales';
+import type { PolicyExemption } from '@/lib/googleAds/exemption';
 import { useGoogleControls } from './useGoogleControls';
 import { CpaCell } from './BidCell';
-import { AdForm, AddButton, AssetsBox, PageSwapBox, GroupForm, KeywordForm, ResultLine, RowAction, useManage, type AdSeed, type ManageGroup, type Result } from './ManageBox';
+import { AdForm, AddButton, AssetsBox, ExemptionBox, PageSwapBox, GroupForm, KeywordForm, ResultLine, RowAction, refusalsOf, useManage, type AdSeed, type ManageGroup, type Refusals, type Result } from './ManageBox';
 
 /**
  * Abas de grupos de anúncios, anúncios e palavras-chave.
@@ -130,8 +131,9 @@ export function GoogleAdsEntitiesTab(props: Props) {
   const [form, setForm] = useState<null | { type: 'grupo'; copyFrom?: ManageGroup; rename?: ManageGroup } | { type: 'anuncio'; mode: 'novo' | 'copia' | 'editar'; seed?: AdSeed; adKey?: string } | { type: 'palavra' } | { type: 'recursos' } | { type: 'pagina' }>(null);
   const [rowBusy, setRowBusy] = useState('');
   const [rowResult, setRowResult] = useState<Result>(null);
+  const [rowRefusal, setRowRefusal] = useState<{ item: DimItem; match: string; refused: Refusals } | null>(null);
   const [reload, setReload] = useState(0);
-  useEffect(() => { setForm(null); setRowResult(null); }, [level]);
+  useEffect(() => { setForm(null); setRowResult(null); setRowRefusal(null); }, [level]);
 
   useEffect(() => {
     if (!productId || !startDate || !endDate) return;
@@ -286,7 +288,7 @@ export function GoogleAdsEntitiesTab(props: Props) {
     const pause = i.status === 'ENABLED', [noun, action, field] = NOUN[level];
     const label = level === 'keyword' ? keywordLabel(i.name, i.details?.match_type) : level === 'ad' ? (i.details?.headlines?.[0]?.text || i.name) : i.name;
     if (!window.confirm(`${pause ? 'Pausar' : 'Reativar'} ${noun === 'palavra-chave' ? 'a' : 'o'} ${noun} "${label}" no Google Ads?`)) return;
-    setRowBusy(i.entity_id); setRowResult(null);
+    setRowBusy(i.entity_id); setRowResult(null); setRowRefusal(null);
     const r = await manage.send(action, { [field]: i.entity_id, status: pause ? 'PAUSED' : 'ENABLED' });
     setRowBusy('');
     setRowResult({ ok: r.ok, text: r.ok ? `${pause ? 'Pausado' : 'Reativado'}: ${r.text}.` : r.text });
@@ -294,13 +296,15 @@ export function GoogleAdsEntitiesTab(props: Props) {
   };
   // Exata, frase ou ampla: o Google cria a palavra com o tipo novo e retira a antiga, num pedido só.
   const MATCH_PT: Record<string, string> = { EXACT: 'exata', PHRASE: 'frase', BROAD: 'ampla' };
-  const changeMatch = async (i: DimItem, match: string) => {
+  const changeMatch = async (i: DimItem, match: string, excecoes: PolicyExemption[] = []) => {
     const from = i.details?.match_type;
     if (!match || match === from) return;
-    if (!window.confirm(`Trocar "${keywordLabel(i.name, from)}" para ${keywordLabel(i.name, match)} (${MATCH_PT[match]})?\n\nO Google não deixa mudar o tipo de uma palavra que já existe: entra a palavra com o tipo novo (mesmo grupo, mesma situação e mesmo lance) e a antiga é retirada. Os números da nova começam do zero; os da antiga continuam no histórico.`)) return;
+    if (!excecoes.length && !window.confirm(`Trocar "${keywordLabel(i.name, from)}" para ${keywordLabel(i.name, match)} (${MATCH_PT[match]})?\n\nO Google não deixa mudar o tipo de uma palavra que já existe: entra a palavra com o tipo novo (mesmo grupo, mesma situação e mesmo lance) e a antiga é retirada. Os números da nova começam do zero; os da antiga continuam no histórico.`)) return;
     setRowBusy(i.entity_id); setRowResult(null);
-    const r = await manage.send('palavra_tipo', { keyword: i.entity_id, match });
+    const r = await manage.send('palavra_tipo', { keyword: i.entity_id, match, excecoes });
     setRowBusy('');
+    const refused = refusalsOf(r.body, excecoes);
+    setRowRefusal(refused ? { item: i, match, refused } : null);
     setRowResult({ ok: r.ok, text: r.ok ? `Tipo trocado: ${r.text}.` : r.text });
     if (r.ok) done();
   };
@@ -419,6 +423,7 @@ export function GoogleAdsEntitiesTab(props: Props) {
     {manage.allowed && form?.type === 'pagina' && <PageSwapBox manage={manage} ui={ui} productId={productId} onClose={() => setForm(null)} onDone={done} />}
     {manage.allowed && form?.type === 'palavra' && <KeywordForm manage={manage} ui={ui} productId={productId} groupId={props.adGroupFilter || undefined} onClose={() => setForm(null)} onDone={done} />}
     <ResultLine result={rowResult} />
+    {rowRefusal && <ExemptionBox refusals={rowRefusal.refused} busy={!!rowBusy} onAsk={all => changeMatch(rowRefusal.item, rowRefusal.match, all)} ui={ui} />}
     <DimensionTable
       tableId={level}
       title={TITLES[level]}
