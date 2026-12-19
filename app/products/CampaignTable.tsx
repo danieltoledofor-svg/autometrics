@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { ArrowDown, ArrowUp, CheckSquare, EyeOff, Square } from 'lucide-react';
 import { resolveProductStatus } from '@/lib/campaignStatus';
@@ -15,7 +15,21 @@ import { resolveProductStatus } from '@/lib/campaignStatus';
  *
  * A mesma tabela serve para ver por conta ou por MCC: cada linha passa a ser
  * a soma das campanhas daquela conta (ou MCC).
+ *
+ * Por tamanho de tela: celular e tablet (até 1023px) mostram cartões, com todos
+ * os números; daí para cima é a tabela, com o nome preso à esquerda quando ela
+ * precisa rolar para o lado. A conta só tem coluna própria em tela larga
+ * (1640px); antes disso aparece embaixo do nome, para o nome ter espaço.
  */
+
+const CARDS_QUERY = '(max-width: 1023px)';
+const watchCards = (onChange: () => void) => {
+  const mq = window.matchMedia(CARDS_QUERY);
+  mq.addEventListener('change', onChange);
+  return () => mq.removeEventListener('change', onChange);
+};
+/** Cartões no lugar da tabela. Só um dos dois vai para a página: são centenas de campanhas. */
+const useCards = () => useSyncExternalStore(watchCards, () => window.matchMedia(CARDS_QUERY).matches, () => false);
 
 export type Level = 'campaigns' | 'accounts' | 'mccs';
 export type SortKey = 'name' | 'budget' | 'target' | 'impressions' | 'clicks' | 'cpc' | 'cost' | 'tax' | 'revenue' | 'profit';
@@ -65,6 +79,7 @@ export function CampaignTable({ products, level, sort, onSort, rates, isDark, se
 }) {
   // Guia visual (DESIGN.md): tokens do tema; números neutros, cor só no lucro.
   void isDark;
+  const cards = useCards();
   const head = 'text-ink';
   const text = 'text-ink-muted';
   const muted = 'text-ink-subtle';
@@ -135,8 +150,8 @@ export function CampaignTable({ products, level, sort, onSort, rates, isDark, se
   }, [products]);
   const mixed = new Set(products.map(p => p.currency || 'BRL')).size > 1;
 
-  const th = (key: SortKey, label: string, align: 'left' | 'right' = 'right', sep = false) => (
-    <th className={`px-2 py-2.5 font-medium whitespace-nowrap ${align === 'right' ? 'text-right' : 'text-left'} ${sep ? `border-l ${line}` : ''}`} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : undefined}>
+  const th = (key: SortKey, label: string, align: 'left' | 'right' = 'right', sep = false, extra = '') => (
+    <th className={`${extra} px-2 py-2.5 font-medium whitespace-nowrap ${align === 'right' ? 'text-right' : 'text-left'} ${sep ? `border-l ${line}` : ''}`} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : undefined}>
       <button onClick={() => onSort({ key, desc: sort.key === key ? !sort.desc : key !== 'name' })} title={`Ordenar por ${label.toLowerCase()}`}
         className={`inline-flex items-center gap-1 ${sort.key === key ? head : `${muted} hover:text-ink`}`}>
         {align === 'right' && sort.key === key && (sort.desc ? <ArrowDown size={11} aria-hidden="true" /> : <ArrowUp size={11} aria-hidden="true" />)}{label}{align === 'left' && sort.key === key && (sort.desc ? <ArrowDown size={11} aria-hidden="true" /> : <ArrowUp size={11} aria-hidden="true" />)}
@@ -158,10 +173,110 @@ export function CampaignTable({ products, level, sort, onSort, rates, isDark, se
     </>
   );
   const numberHeads = <>{th('impressions', 'Impr.', 'right', true)}{th('clicks', 'Cliques')}{th('cpc', 'CPC méd.')}{th('cost', 'Custo', 'right', true)}{th('tax', 'Imposto')}{th('revenue', 'Receita')}{th('profit', 'Lucro')}</>;
-  const numberCols = <><col className="w-[60px]" /><col className="w-[60px]" /><col className="w-[80px]" /><col className="w-[96px]" /><col className="w-[84px]" /><col className="w-[96px]" /><col className="w-[100px]" /></>;
+  const numberCols = <><col className="w-[76px]" /><col className="w-[60px]" /><col className="w-[80px]" /><col className="w-[96px]" /><col className="w-[84px]" /><col className="w-[112px]" /><col className="w-[112px]" /></>;
   const dot = (tone: Tone, title: string) => <span className={`inline-block w-2 h-2 rounded-full ${DOT[tone]}`} title={title} role="img" aria-label={title} />;
   const ids = rows.map(r => r.p.id), allSelected = ids.length > 0 && ids.every(id => selected.includes(id));
+  /** Coluna presa à esquerda: fundo opaco, para os números passarem por baixo ao rolar. */
+  const pin = (left: string, bg: string) => `sticky z-10 ${left} ${bg}`;
+  const pinRow = (isSelected = false) => (isSelected ? 'bg-surface-1 bg-[linear-gradient(rgb(var(--am-brand)/0.1),rgb(var(--am-brand)/0.1))]' : 'bg-surface-1 group-hover/row:bg-surface-2 transition-colors');
+  const edge = 'shadow-[inset_-1px_0_0_rgb(var(--am-line))] min-[1640px]:shadow-none';
+  const wideCol = 'hidden min-[1640px]:table-cell';
   const totalLabel = `Total${mixed ? ' em R$' : ''}`;
+
+  const accountLink = (p: any, className: string) => (
+    <button type="button" onClick={e => { e.stopPropagation(); onPickAccount(p.mcc_name || 'Outras', p.account_name || 'Sem Conta'); }} title="Ver só esta conta" className={className}>{p.account_name || 'Sem Conta'}</button>
+  );
+
+  /** Os mesmos números da linha da tabela, com o nome de cada um, para o cartão. */
+  const cardNumbers = (n: Nums, currency: string, withTarget: boolean) => {
+    const item = (label: string, shown: string, color: string) => (
+      <div className="min-w-0"><dt className={`text-[11px] ${muted}`}>{label}</dt><dd className={`text-xs sm:text-[13px] tabular-nums break-words ${color}`}>{shown}</dd></div>
+    );
+    const tint = (v: number) => (v ? 'text-ink' : zero);
+    return (
+      <dl className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-x-2 sm:gap-x-3 gap-y-2">
+        {item('Custo', money(n.cost, currency), tint(n.cost))}
+        {item('Receita', money(n.revenue, currency), tint(n.revenue))}
+        {item('Lucro', money(n.profit, currency), `font-medium ${n.profit > 0 ? 'text-pos' : n.profit < 0 ? 'text-neg' : zero}`)}
+        {item('Impressões', int(n.impressions), tint(n.impressions))}
+        {item('Cliques', int(n.clicks), tint(n.clicks))}
+        {item('CPC médio', n.clicks ? money(cpc(n), currency) : '—', tint(n.clicks))}
+        {item('Orçam./dia', n.budget ? money(n.budget, currency) : '—', tint(n.budget))}
+        {withTarget && item('CPA alvo', n.target ? money(n.target, currency) : '—', tint(n.target))}
+        {item('Imposto', n.tax ? money(n.tax, currency) : '—', n.tax ? 'text-warn' : zero)}
+      </dl>
+    );
+  };
+
+  if (cards) {
+    const card = `rounded-xl border ${line} p-3 space-y-3`;
+    // Fora da tela o navegador não desenha o cartão: a lista pode ter centenas.
+    const lazy = '[content-visibility:auto] [contain-intrinsic-size:auto_230px]';
+    const nameLabel = level === 'campaigns' ? 'Nome da campanha' : level === 'accounts' ? 'Nome da conta' : 'Nome da MCC';
+    const SORT_LABEL: [SortKey, string][] = [['cost', 'Custo'], ['revenue', 'Receita'], ['profit', 'Lucro'], ['impressions', 'Impressões'], ['clicks', 'Cliques'], ['cpc', 'CPC médio'], ['budget', 'Orçamento por dia'], ...(level === 'campaigns' ? [['target', 'CPA alvo'] as [SortKey, string]] : []), ['tax', 'Imposto'], ['name', nameLabel]];
+    return (
+      <div className="space-y-3 pb-32">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-1">
+          {level === 'campaigns' ? (
+            <button type="button" onClick={() => onSelectAll(ids)} aria-pressed={allSelected} className={`inline-flex items-center gap-2 py-2 ${head}`}>
+              {allSelected ? <CheckSquare size={18} aria-hidden="true" className="text-brand-text" /> : <Square size={18} aria-hidden="true" className={muted} />}
+              {products.length} {products.length === 1 ? 'campanha' : 'campanhas'}<span className="sr-only">: selecionar todas</span>
+            </button>
+          ) : <span className={head}>{products.length} {products.length === 1 ? 'campanha' : 'campanhas'}</span>}
+          <div className="flex items-center gap-1.5">
+            <select aria-label="Ordenar por" value={sort.key} onChange={e => { const key = e.target.value as SortKey; onSort({ key, desc: key !== 'name' }); }}
+              className="h-9 rounded-lg border border-line-strong bg-surface-1 px-2 text-xs font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand">
+              {SORT_LABEL.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+            <button type="button" onClick={() => onSort({ key: sort.key, desc: !sort.desc })} aria-label={sort.desc ? 'Do maior para o menor. Inverter a ordem' : 'Do menor para o maior. Inverter a ordem'}
+              className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-line-strong bg-surface-1 text-ink">
+              {sort.desc ? <ArrowDown size={16} aria-hidden="true" /> : <ArrowUp size={16} aria-hidden="true" />}
+            </button>
+          </div>
+        </div>
+
+        <div className={`${card} bg-surface-2`}>
+          <div className={`flex items-center justify-between gap-2 text-sm font-medium ${head}`}><span>{totalLabel}</span><span className={`text-xs font-normal ${muted}`}>{tally.ativo} de {products.length} ativas</span></div>
+          {cardNumbers(total, total.currency, false)}
+        </div>
+
+        {level === 'campaigns' ? rows.map(({ p, n, tone, title }) => {
+          const isSelected = selected.includes(p.id);
+          return (
+            <div key={p.id} onClick={() => onOpen(p)} className={`${card} ${lazy} cursor-pointer ${isSelected ? 'bg-brand/10' : 'bg-surface-1'} ${p.is_hidden ? 'opacity-60' : ''}`}>
+              <div className="flex items-start gap-1">
+                <button type="button" onClick={e => onToggleSelect(p.id, e)} aria-label={`Selecionar ${p.name}`} aria-pressed={isSelected} className={`-ml-2 -mt-2 p-2 shrink-0 ${isSelected ? 'text-brand-text' : muted}`}>{isSelected ? <CheckSquare size={18} aria-hidden="true" /> : <Square size={18} aria-hidden="true" />}</button>
+                <div className="min-w-0 flex-1">
+                  <Link href={hrefOf(p)} onClick={e => e.stopPropagation()} className={`block text-sm leading-snug break-words font-medium rounded ${link} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}>{p.name}</Link>
+                  <div className={`mt-1 text-xs break-words ${muted}`}>
+                    <span className="inline-flex items-center gap-1.5">{dot(tone, title)}<span className="first-letter:uppercase">{TONE_LABEL[tone][0]}</span></span>
+                    {p.is_hidden && ' · oculta'} · {accountLink(p, 'py-1 underline underline-offset-2')} · {p.mcc_name || 'Outras'}
+                  </div>
+                </div>
+              </div>
+              {cardNumbers(n, p.currency, true)}
+              <div className={`flex justify-end gap-1 border-t ${line} pt-2 -mb-1 [&_button]:p-2.5`} onClick={e => e.stopPropagation()}>{actions(p)}</div>
+            </div>
+          );
+        }) : groups.map(g => {
+          const open = () => (level === 'mccs' ? onPickMcc(g.mcc) : onPickAccount(g.mcc, g.name));
+          return (
+            <div key={`${g.mcc}|${g.name}`} onClick={open} className={`${card} ${lazy} bg-surface-1 cursor-pointer`}>
+              <div>
+                <button type="button" onClick={e => { e.stopPropagation(); open(); }} className={`block w-full text-left text-sm leading-snug break-words font-medium rounded ${link} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}>{g.name}</button>
+                <div className={`mt-1 text-xs break-words ${muted}`}>
+                  <span className="mr-1.5">{dot(g.tone, TONE_LABEL[g.tone][0])}</span>
+                  {[`${g.active} de ${g.list.length} ${g.active === 1 ? 'ativa' : 'ativas'}`, ...(level === 'mccs' ? [`${g.accounts} ${g.accounts === 1 ? 'conta' : 'contas'}`] : [g.id, g.mcc])].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+              {cardNumbers(g.n, g.n.currency, false)}
+            </div>
+          );
+        })}
+        <div className={`text-[11px] ${muted} px-1`}>O orçamento das contas e das MCCs soma só as campanhas ativas.{mixed ? ' Somas com mais de uma moeda aparecem em reais, pela cotação do painel.' : ''}</div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2 pb-32">
@@ -170,14 +285,14 @@ export function CampaignTable({ products, level, sort, onSort, rates, isDark, se
       </div>
       <div className="border border-line bg-surface-1 rounded-xl overflow-x-auto">
         {level === 'campaigns' ? (
-          <table className="w-full table-fixed border-collapse text-xs min-w-[1040px]">
-            <colgroup><col className="w-8" /><col className="w-4" /><col /><col className="w-[108px]" /><col className="w-[96px]" /><col className="w-[84px]" />{numberCols}<col className="w-[112px]" /></colgroup>
+          <table className="w-full table-fixed border-collapse text-xs min-w-[1160px] min-[1640px]:min-w-[1308px]">
+            <colgroup><col className="w-8" /><col className="w-4" /><col /><col className="hidden min-[1640px]:table-column w-[108px]" /><col className="w-[96px]" /><col className="w-[84px]" />{numberCols}<col className="w-[112px]" /></colgroup>
             <thead>
               <tr className={`text-xs border-b ${line} bg-surface-2`}>
-                <th className="py-2.5 text-center"><button onClick={() => onSelectAll(ids)} aria-label="Selecionar todas" className="text-ink-subtle hover:text-ink align-middle">{allSelected ? <CheckSquare size={15} aria-hidden="true" /> : <Square size={15} aria-hidden="true" />}</button></th>
-                <th />
-                {th('name', 'Campanha', 'left')}
-                <th className={`px-2 py-2.5 text-left font-medium ${muted}`}>Conta</th>
+                <th className={`py-2.5 text-center ${pin('left-0', 'bg-surface-2')}`}><button onClick={() => onSelectAll(ids)} aria-label="Selecionar todas" className="text-ink-subtle hover:text-ink align-middle">{allSelected ? <CheckSquare size={15} aria-hidden="true" /> : <Square size={15} aria-hidden="true" />}</button></th>
+                <th className={pin('left-8', 'bg-surface-2')} />
+                {th('name', 'Campanha', 'left', false, `${pin('left-12', 'bg-surface-2')} ${edge}`)}
+                <th className={`${wideCol} px-2 py-2.5 text-left font-medium ${muted}`}>Conta</th>
                 {th('budget', 'Orçam./dia')}
                 {th('target', 'CPA alvo')}
                 {numberHeads}
@@ -188,13 +303,15 @@ export function CampaignTable({ products, level, sort, onSort, rates, isDark, se
               {rows.map(({ p, n, tone, title }) => {
                 const isSelected = selected.includes(p.id);
                 return (
-                  <tr key={p.id} onClick={() => onOpen(p)} className={`h-12 border-b ${line} cursor-pointer transition-colors ${isSelected ? 'bg-brand/10' : hover} ${p.is_hidden ? 'opacity-60' : ''}`}>
-                    <td className="text-center" onClick={e => e.stopPropagation()}><button onClick={e => onToggleSelect(p.id, e)} aria-label={`Selecionar ${p.name}`} className={`align-middle ${isSelected ? 'text-brand-text' : 'text-ink-subtle hover:text-ink'}`}>{isSelected ? <CheckSquare size={15} aria-hidden="true" /> : <Square size={15} aria-hidden="true" />}</button></td>
-                    <td className="text-center">{dot(tone, title)}</td>
+                  <tr key={p.id} onClick={() => onOpen(p)} className={`group/row h-12 border-b ${line} cursor-pointer transition-colors ${isSelected ? 'bg-brand/10' : hover} ${p.is_hidden ? 'opacity-60' : ''}`}>
+                    <td className={`text-center ${pin('left-0', pinRow(isSelected))}`} onClick={e => e.stopPropagation()}><button onClick={e => onToggleSelect(p.id, e)} aria-label={`Selecionar ${p.name}`} className={`align-middle ${isSelected ? 'text-brand-text' : 'text-ink-subtle hover:text-ink'}`}>{isSelected ? <CheckSquare size={15} aria-hidden="true" /> : <Square size={15} aria-hidden="true" />}</button></td>
+                    <td className={`text-center ${pin('left-8', pinRow(isSelected))}`}>{dot(tone, title)}</td>
                     {/* O nome é um link de verdade: abre pelo teclado e aceita Cmd/Ctrl+clique para nova aba. A linha inteira continua abrindo com o mouse. */}
-                    <td className="px-2 py-2"><div className="flex items-center gap-1.5 min-w-0"><Link href={hrefOf(p)} onClick={e => e.stopPropagation()} className={`min-w-0 leading-snug break-words font-medium rounded ${link} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`} title={`${p.name}${p.campaign_id ? ` · nº ${p.campaign_id}` : ''}`}>{p.name}</Link>{p.is_hidden && <><EyeOff size={12} aria-hidden="true" className="text-warn shrink-0" /><span className="sr-only">(oculta)</span></>}</div></td>
-                    <td className="px-2" onClick={e => e.stopPropagation()}>
-                      <button onClick={() => onPickAccount(p.mcc_name || 'Outras', p.account_name || 'Sem Conta')} title="Ver só esta conta" className={`block w-full text-left truncate ${text} hover:text-ink hover:underline`}>{p.account_name || 'Sem Conta'}</button>
+                    <td className={`px-2 py-2 ${pin('left-12', pinRow(isSelected))} ${edge}`}><div className="flex items-center gap-1.5 min-w-0"><Link href={hrefOf(p)} onClick={e => e.stopPropagation()} className={`min-w-0 leading-snug break-words font-medium rounded ${link} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`} title={`${p.name}${p.campaign_id ? ` · nº ${p.campaign_id}` : ''}`}>{p.name}</Link>{p.is_hidden && <><EyeOff size={12} aria-hidden="true" className="text-warn shrink-0" /><span className="sr-only">(oculta)</span></>}</div>
+                      <div className={`min-[1640px]:hidden mt-0.5 text-[11px] truncate ${muted}`}>{accountLink(p, 'hover:text-ink hover:underline')} · {p.mcc_name || 'Outras'}</div>
+                    </td>
+                    <td className={`${wideCol} px-2`} onClick={e => e.stopPropagation()}>
+                      {accountLink(p, `block w-full text-left truncate ${text} hover:text-ink hover:underline`)}
                       <div className={`text-[11px] truncate ${muted}`}>{p.mcc_name || 'Outras'}</div>
                     </td>
                     <td className={`px-2 text-right tabular-nums whitespace-nowrap ${n.budget ? text : zero}`} title={p.metrics7d?.budgetDate ? `Lido do Google em ${String(p.metrics7d.budgetDate).split('-').reverse().join('/')}` : undefined}>{n.budget ? money(n.budget, p.currency) : '—'}</td>
@@ -207,7 +324,7 @@ export function CampaignTable({ products, level, sort, onSort, rates, isDark, se
             </tbody>
             <tfoot>
               <tr className="h-11 font-medium bg-surface-2">
-                <td /><td /><td className={`px-2 ${head}`}>{totalLabel}</td><td />
+                <td className={pin('left-0', 'bg-surface-2')} /><td className={pin('left-8', 'bg-surface-2')} /><td className={`px-2 ${head} ${pin('left-12', 'bg-surface-2')} ${edge}`}>{totalLabel}</td><td className={wideCol} />
                 {num(total.budget, total.budget ? money(total.budget, total.currency) : '—')}
                 <td />
                 {numbers(total, total.currency)}
@@ -216,12 +333,12 @@ export function CampaignTable({ products, level, sort, onSort, rates, isDark, se
             </tfoot>
           </table>
         ) : (
-          <table className="w-full table-fixed border-collapse text-xs min-w-[860px]">
+          <table className="w-full table-fixed border-collapse text-xs min-w-[1116px]">
             <colgroup><col className="w-9" /><col /><col className="w-[140px]" /><col className="w-[120px]" />{numberCols}</colgroup>
             <thead>
               <tr className={`text-xs border-b ${line} bg-surface-2`}>
-                <th />
-                {th('name', level === 'mccs' ? 'MCC' : 'Conta', 'left')}
+                <th className={pin('left-0', 'bg-surface-2')} />
+                {th('name', level === 'mccs' ? 'MCC' : 'Conta', 'left', false, `${pin('left-9', 'bg-surface-2')} ${edge}`)}
                 <th className={`px-3 py-2.5 text-right font-medium ${muted}`}>Campanhas</th>
                 {th('budget', 'Orçam./dia')}
                 {numberHeads}
@@ -230,9 +347,9 @@ export function CampaignTable({ products, level, sort, onSort, rates, isDark, se
             <tbody>
               {groups.map(g => (
                 <tr key={`${g.mcc}|${g.name}`} onClick={() => (level === 'mccs' ? onPickMcc(g.mcc) : onPickAccount(g.mcc, g.name))} title={level === 'mccs' ? 'Ver as contas desta MCC' : 'Ver as campanhas desta conta'}
-                  className={`h-12 border-b ${line} cursor-pointer transition-colors ${hover}`}>
-                  <td className="text-center">{dot(g.tone, TONE_LABEL[g.tone][0])}</td>
-                  <td className="px-3">
+                  className={`group/row h-12 border-b ${line} cursor-pointer transition-colors ${hover}`}>
+                  <td className={`text-center ${pin('left-0', pinRow())}`}>{dot(g.tone, TONE_LABEL[g.tone][0])}</td>
+                  <td className={`px-3 ${pin('left-9', pinRow())} ${edge}`}>
                     {/* A linha abre com o mouse; o botão é o caminho pelo teclado. */}
                     <button type="button" onClick={e => { e.stopPropagation(); level === 'mccs' ? onPickMcc(g.mcc) : onPickAccount(g.mcc, g.name); }}
                       className={`block w-full text-left truncate font-medium rounded ${link} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}>{g.name}</button>
@@ -246,7 +363,7 @@ export function CampaignTable({ products, level, sort, onSort, rates, isDark, se
             </tbody>
             <tfoot>
               <tr className="h-11 font-medium bg-surface-2">
-                <td /><td className={`px-3 ${head}`}>{totalLabel}</td>
+                <td className={pin('left-0', 'bg-surface-2')} /><td className={`px-3 ${head} ${pin('left-9', 'bg-surface-2')} ${edge}`}>{totalLabel}</td>
                 <td className={`px-3 text-right tabular-nums ${text}`}>{tally.ativo} de {products.length} ativas</td>
                 {num(total.budget, total.budget ? money(total.budget, total.currency) : '—')}
                 {numbers(total, total.currency)}

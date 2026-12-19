@@ -743,7 +743,7 @@ export default function ProductsPage() {
           <div className="rounded-xl border border-line bg-surface-1 p-1.5 flex flex-wrap gap-2 md:gap-3 items-center">
             <div className="flex items-center gap-2 flex-1 min-w-[180px] pl-2">
               <Search size={16} aria-hidden="true" className="text-ink-subtle shrink-0" />
-              <input type="search" aria-label="Buscar campanha" placeholder="Buscar campanha…" className="bg-transparent flex-1 min-w-0 h-8 outline-none rounded text-sm text-ink placeholder:text-ink-faint focus-visible:ring-2 focus-visible:ring-brand" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+              <input type="search" aria-label="Buscar campanha" placeholder="Buscar campanha…" className="bg-transparent flex-1 min-w-0 h-8 outline-none rounded text-base md:text-sm text-ink placeholder:text-ink-faint focus-visible:ring-2 focus-visible:ring-brand" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
             </div>
 
             {/* Situação das campanhas */}
@@ -824,8 +824,8 @@ export default function ProductsPage() {
 
         {/* BULK ACTION BAR */}
         {selectedProducts.length > 0 && (
-          <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-xl border border-line-strong bg-surface-1 text-ink px-2 py-2">
-            <span className="px-3 text-sm"><span className="font-semibold tabular-nums">{selectedProducts.length}</span> <span className="text-ink-subtle">{selectedProducts.length === 1 ? 'selecionada' : 'selecionadas'}</span></span>
+          <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[calc(100vw-1rem)] flex items-center gap-1 sm:gap-2 rounded-xl border border-line-strong bg-surface-1 text-ink px-2 py-2">
+            <span className="px-2 sm:px-3 text-sm whitespace-nowrap"><span className="font-semibold tabular-nums">{selectedProducts.length}</span> <span className="text-ink-subtle max-[359px]:sr-only">{selectedProducts.length === 1 ? 'selecionada' : 'selecionadas'}</span></span>
             <span className="w-px h-6 bg-line" />
             <button onClick={()=>handleBulkAction('hide')} disabled={bulkActionLoading} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md text-ink-subtle hover:text-ink hover:bg-surface-2 transition-colors"><EyeOff size={14} aria-hidden="true"/> Ocultar</button>
             <button onClick={()=>handleBulkAction('delete')} disabled={bulkActionLoading} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md text-ink-subtle hover:text-neg hover:bg-neg/10 transition-colors"><Trash2 size={14} aria-hidden="true"/> Excluir</button>
