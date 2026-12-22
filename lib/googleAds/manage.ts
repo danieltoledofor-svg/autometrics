@@ -3,6 +3,7 @@ import { baseOf, planOf, validPage, type PagePlace } from '@/lib/googleAds/pageU
 import { count } from '@/lib/campaignBuilder/rules';
 import { placeName } from '@/lib/campaignBuilder/names';
 import { exemptionId, type PolicyExemption } from '@/lib/googleAds/exemption';
+import type { ActiveKeyword, Negative } from '@/lib/googleAds/negatives';
 
 /**
  * Montagem da campanha pelo Autometrics, dentro do Google Ads: grupos de
@@ -166,6 +167,78 @@ export async function readGroupKeywords(ctx: AdsContext, campaignId: string) {
   }
   for (const g of groups.values()) g.palavras.sort((a, b) => b.conversoes - a.conversoes || b.cliques - a.cliques || a.texto.localeCompare(b.texto));
   return { groups: [...groups.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), calls: 2 };
+}
+
+// ── Palavras-chave negativas ────────────────────────────────────────────────
+
+/**
+ * As negativas da campanha e de cada grupo, as listas compartilhadas que ela usa (só o nome: mudar uma
+ * lista mexe em outras campanhas) e as palavras-chave que estão rodando, para avisar quando uma negativa as barra.
+ */
+export async function readNegatives(ctx: AdsContext, campaignId: string) {
+  const id = Number(campaignId);
+  const [campaign, groups, shared] = await Promise.all([
+    search(ctx, `
+      SELECT campaign_criterion.criterion_id, campaign_criterion.keyword.text, campaign_criterion.keyword.match_type
+      FROM campaign_criterion
+      WHERE campaign.id = ${id} AND campaign_criterion.type = 'KEYWORD' AND campaign_criterion.negative = TRUE AND campaign_criterion.status != 'REMOVED'`),
+    search(ctx, `
+      SELECT ad_group.id, ad_group.name, ad_group.status, ad_group_criterion.criterion_id, ad_group_criterion.status, ad_group_criterion.negative, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type
+      FROM ad_group_criterion
+      WHERE campaign.id = ${id} AND ad_group.status != 'REMOVED' AND ad_group_criterion.type = 'KEYWORD' AND ad_group_criterion.status != 'REMOVED'`),
+    search(ctx, `
+      SELECT campaign.id, shared_set.name, shared_set.member_count
+      FROM campaign_shared_set
+      WHERE campaign.id = ${id} AND campaign_shared_set.status = 'ENABLED' AND shared_set.type = 'NEGATIVE_KEYWORDS'`).catch(() => [] as any[]),
+  ]);
+  const matchOf = (m: any) => (MATCH.has(m) ? m : 'BROAD') as Match;
+  const negatives: Negative[] = [], keywords: ActiveKeyword[] = [];
+  for (const r of campaign) {
+    const c = r.campaignCriterion || {};
+    if (c.keyword?.text) negatives.push({ id: `campanha~${c.criterionId}`, texto: String(c.keyword.text), tipo: matchOf(c.keyword.matchType), grupo_id: '', grupo: '' });
+  }
+  for (const r of groups) {
+    const c = r.adGroupCriterion || {}, g = r.adGroup || {};
+    if (!c.keyword?.text) continue;
+    const row = { texto: String(c.keyword.text), tipo: matchOf(c.keyword.matchType), grupo_id: String(g.id), grupo: String(g.name || `Grupo ${g.id}`) };
+    if (c.negative) negatives.push({ id: `${g.id}~${c.criterionId}`, ...row });
+    else if (c.status === 'ENABLED' && g.status === 'ENABLED') keywords.push(row);
+  }
+  negatives.sort((a, b) => a.grupo.localeCompare(b.grupo, 'pt-BR') || a.texto.localeCompare(b.texto));
+  return { negatives, keywords, lists: shared.map(r => ({ nome: String(r.sharedSet?.name || 'Lista'), palavras: Number(r.sharedSet?.memberCount || 0) })), calls: 3 };
+}
+
+/** Inclui negativas na campanha toda (`groupId` vazio) ou num grupo. As que já existem no mesmo lugar e tipo ficam de fora. */
+export async function addNegatives(ctx: AdsContext, campaignId: string, groupId: string, items: GroupKeyword[]) {
+  if (items.some(k => !MATCH.has(k.match))) throw new Error('Tipo de correspondência não reconhecido.');
+  const wanted = [...new Map(items.map(k => ({ text: clean(k.text), match: k.match })).filter(k => k.text).map(k => [`${k.text.toLowerCase()}|${k.match}`, k])).values()];
+  if (!wanted.length) throw new Error('Escreva pelo menos uma palavra-chave negativa.');
+  if (wanted.length > 200) throw new Error('No máximo 200 negativas por vez.');
+  for (const k of wanted) { const p = keywordProblem(k.text); if (p) throw new Error(p); }
+  const group = groupId ? await groupOf(ctx, campaignId, groupId) : null;
+  const before = await readNegatives(ctx, campaignId);
+  const have = new Set(before.negatives.filter(x => x.grupo_id === groupId).map(x => `${x.texto.toLowerCase()}|${x.tipo}`));
+  const fresh = wanted.filter(k => !have.has(`${k.text.toLowerCase()}|${k.match}`));
+  if (!fresh.length) throw new Error(wanted.length === 1 ? 'Esta negativa já existe, com esse tipo de correspondência.' : 'Todas essas negativas já existem.');
+  await both(ctx, fresh.map(k => {
+    const keyword = { text: k.text, matchType: k.match };
+    return group
+      ? { adGroupCriterionOperation: { create: { adGroup: group.resource, negative: true, keyword } } }
+      : { campaignCriterionOperation: { create: { campaign: `customers/${ctx.customerId}/campaigns/${campaignId}`, negative: true, keyword } } };
+  }));
+  return { added: fresh.map(k => keywordLabel(k.text, k.match)), skipped: wanted.length - fresh.length, where: group ? `grupo ${group.name}` : 'campanha toda', calls: 5 + (group ? 1 : 0) };
+}
+
+/** Tira uma negativa. `id` é "campanha~item" ou "grupo~item", como readNegatives devolve. */
+export async function removeNegativeKeyword(ctx: AdsContext, campaignId: string, id: string) {
+  const { negatives } = await readNegatives(ctx, campaignId);
+  const target = negatives.find(x => x.id === id);
+  if (!target) throw new Error('Esta negativa não existe mais na campanha.');
+  const item = id.split('~')[1];
+  await both(ctx, [target.grupo_id
+    ? { adGroupCriterionOperation: { remove: `customers/${ctx.customerId}/adGroupCriteria/${target.grupo_id}~${item}` } }
+    : { campaignCriterionOperation: { remove: `customers/${ctx.customerId}/campaignCriteria/${campaignId}~${item}` } }]);
+  return { label: `${keywordLabel(target.texto, target.tipo)} (${target.grupo_id ? `grupo ${target.grupo}` : 'campanha toda'})`, calls: 5 };
 }
 
 // ── Grupos de anúncios ──────────────────────────────────────────────────────

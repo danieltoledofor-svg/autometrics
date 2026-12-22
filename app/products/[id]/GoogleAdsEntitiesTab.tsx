@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
+import { Ban, ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import { DimensionTable, DimColumn, DimItem } from '@/app/components/metrics/DimensionTable';
 import type { Ui } from '@/app/components/metrics/ColumnPicker';
 import type { CustomColumnsApi } from '@/app/components/metrics/useCustomColumns';
@@ -11,7 +11,7 @@ import { adGroupKey, adKey, groupSales, keywordKey, type TrackedSales } from '@/
 import type { PolicyExemption } from '@/lib/googleAds/exemption';
 import { useGoogleControls } from './useGoogleControls';
 import { CpaCell } from './BidCell';
-import { AdForm, AddButton, AssetsBox, ExemptionBox, PageSwapBox, GroupForm, KeywordForm, ResultLine, RowAction, refusalsOf, useManage, type AdSeed, type ManageGroup, type Refusals, type Result } from './ManageBox';
+import { AdForm, AddButton, AssetsBox, ExemptionBox, PageSwapBox, GroupForm, KeywordForm, NegativesBox, ResultLine, RowAction, refusalsOf, useManage, type AdSeed, type ManageGroup, type Refusals, type Result } from './ManageBox';
 
 /**
  * Abas de grupos de anúncios, anúncios e palavras-chave.
@@ -128,7 +128,7 @@ export function GoogleAdsEntitiesTab(props: Props) {
   const symbol = google.currency === 'BRL' ? 'R$' : google.currency === 'EUR' ? '€' : 'US$';
   // Montagem da campanha pelo Autometrics (só para os logins liberados): formulário aberto, linha ocupada e o resultado.
   const manage = useManage(supabase, productId);
-  const [form, setForm] = useState<null | { type: 'grupo'; copyFrom?: ManageGroup; rename?: ManageGroup } | { type: 'anuncio'; mode: 'novo' | 'copia' | 'editar'; seed?: AdSeed; adKey?: string } | { type: 'palavra' } | { type: 'recursos' } | { type: 'pagina' }>(null);
+  const [form, setForm] = useState<null | { type: 'grupo'; copyFrom?: ManageGroup; rename?: ManageGroup } | { type: 'anuncio'; mode: 'novo' | 'copia' | 'editar'; seed?: AdSeed; adKey?: string } | { type: 'palavra' } | { type: 'negativas' } | { type: 'recursos' } | { type: 'pagina' }>(null);
   const [rowBusy, setRowBusy] = useState('');
   const [rowResult, setRowResult] = useState<Result>(null);
   const [rowRefusal, setRowRefusal] = useState<{ item: DimItem; match: string; refused: Refusals } | null>(null);
@@ -422,6 +422,7 @@ export function GoogleAdsEntitiesTab(props: Props) {
     {manage.allowed && form?.type === 'recursos' && <AssetsBox manage={manage} ui={ui} productId={productId} campaignName={props.campaignName} defaultUrl={blankAd()?.url || ''} onClose={() => setForm(null)} />}
     {manage.allowed && form?.type === 'pagina' && <PageSwapBox manage={manage} ui={ui} productId={productId} onClose={() => setForm(null)} onDone={done} />}
     {manage.allowed && form?.type === 'palavra' && <KeywordForm manage={manage} ui={ui} productId={productId} groupId={props.adGroupFilter || undefined} onClose={() => setForm(null)} onDone={done} />}
+    {manage.allowed && form?.type === 'negativas' && <NegativesBox manage={manage} ui={ui} productId={productId} groupId={props.adGroupFilter || undefined} onClose={() => setForm(null)} />}
     <ResultLine result={rowResult} />
     {rowRefusal && <ExemptionBox refusals={rowRefusal.refused} busy={!!rowBusy} onAsk={all => changeMatch(rowRefusal.item, rowRefusal.match, all)} ui={ui} />}
     <DimensionTable
@@ -448,6 +449,7 @@ export function GoogleAdsEntitiesTab(props: Props) {
         {manage.allowed && !isPmax && level === 'ad' && <button onClick={() => setForm({ type: 'recursos' })} className={`text-sm rounded-lg px-3 py-1.5 border ${borderCol} bg-surface-2 text-ink hover:border-brand`}>Sitelinks e frases</button>}
         {manage.allowed && !isPmax && level === 'ad' && <button onClick={() => setForm({ type: 'pagina' })} className="text-sm font-medium rounded-lg px-3 py-1.5 border border-brand text-brand-text bg-surface-2 hover:bg-brand hover:text-white">Trocar página</button>}
         {manage.allowed && !isPmax && level === 'keyword' && <AddButton label="Palavra-chave" ui={ui} onClick={() => setForm({ type: 'palavra' })} />}
+        {manage.allowed && !isPmax && level === 'keyword' && <button onClick={() => setForm({ type: 'negativas' })} className="text-sm font-medium rounded-lg px-3 py-1.5 border border-brand text-brand-text bg-surface-2 hover:bg-brand hover:text-white inline-flex items-center gap-1.5"><Ban size={13} aria-hidden="true" /> Palavras negativas</button>}
         {level !== 'ad_group' && adGroups.length > 0 && (
           <select value={props.adGroupFilter} onChange={e => props.onAdGroupFilter(e.target.value)} className={`${selectCls} max-w-[240px]`}>
             <option value="">Todos os grupos</option>

@@ -2,11 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Loader2, Plus, ShieldCheck, X } from 'lucide-react';
+import { Ban, Loader2, Plus, ShieldCheck, X } from 'lucide-react';
 import type { Ui } from '@/app/components/metrics/ColumnPicker';
 import { SweepPicker, type PickKind } from '@/app/components/SweepPicker';
 import { currentPages, planOf, validPage, type PagePlace } from '@/lib/googleAds/pageUrl';
 import { exemptionId, type PolicyExemption } from '@/lib/googleAds/exemption';
+import { hits, type ActiveKeyword, type Negative } from '@/lib/googleAds/negatives';
 import { AiWriter, KeywordsField, parseKeywords, keywordProblem, type AssetPick, type Match } from './NewGroupParts';
 
 /**
@@ -443,6 +444,106 @@ export function KeywordForm({ manage, ui, productId, initial, list, onList, grou
       <div className={`text-[11px] ${ui.textMuted}`}>{fromTerms ? 'Clique em "+ Palavra-chave" em outros termos da tabela para juntar à lista, ou escreva uma por linha, e peça tudo de uma vez. ' : ''}{picker ? 'As coladas de outro grupo entram com o mesmo tipo de lá. ' : 'Escreva só o texto, sem aspas nem colchetes: o tipo escolhido cuida disso. '}A palavra-chave entra ativa.</div>
       <ResultLine result={result} />
       <ExemptionBox refusals={refusals} busy={busy} onAsk={submit} ui={ui} />
+    </Frame>
+  );
+}
+
+// ── Palavras-chave negativas ────────────────────────────────────────────────
+
+const MATCH_HELP: Record<Match, string> = {
+  PHRASE: 'Frase: bloqueia toda busca que contém essas palavras juntas, nessa ordem.',
+  EXACT: 'Exata: bloqueia só a busca igual a essa.',
+  BROAD: 'Ampla: bloqueia a busca que contém todas essas palavras, em qualquer ordem.',
+};
+const quoted = (text: string, match: Match) => (match === 'PHRASE' ? `"${text}"` : match === 'EXACT' ? `[${text}]` : text);
+
+/** Incluir, ver e tirar as negativas da campanha toda ou de um grupo. Lidas do Google na hora. */
+export function NegativesBox({ manage, ui, productId, groupId, onClose }: { manage: Manage; ui: Ui; productId: string; groupId?: string; onClose: () => void }) {
+  const s = styles(ui);
+  const [data, setData] = useState<{ negatives: Negative[]; keywords: ActiveKeyword[]; lists: { nome: string; palavras: number }[] } | null>(null);
+  const [error, setError] = useState('');
+  const [text, setText] = useState('');
+  const [match, setMatch] = useState<Match>('PHRASE');
+  const [group, setGroup] = useState('');
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState('');
+  const [result, setResult] = useState<Result>(null);
+
+  const load = useCallback(async () => {
+    const { ok, body } = await manage.call(`/api/google-ads/manage?product_id=${productId}&ver=negativas`);
+    if (ok && body.negatives) { setData(body); setError(''); } else setError(body.error || 'O Google não respondeu.');
+  }, [manage.call, productId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [load]);
+
+  // O sinal de menos na frente é o jeito comum de anotar uma negativa: não faz parte da palavra.
+  const items = parseKeywords(text.split('\n').map(l => l.trim().replace(/^[-−–]\s*/, '')).join('\n'), match);
+  const problem = items.map(k => keywordProblem(k.text)).find(Boolean);
+  const clashes = items.map(k => ({ k, hit: hits(k, data?.keywords || [], group) })).filter(c => c.hit.length);
+  const where = group ? `no grupo ${manage.groups.find(g => g.id === group)?.nome || ''}` : 'na campanha toda';
+
+  const submit = async () => {
+    if (clashes.length && !window.confirm(`Atenção: ${clashes.length === 1 ? 'uma das negativas bloqueia' : `${clashes.length} negativas bloqueiam`} palavra-chave que está rodando:\n\n${clashes.slice(0, 5).map(c => `${quoted(c.k.text, c.k.match)} bloqueia ${c.hit.slice(0, 3).map(h => quoted(h.texto, h.tipo)).join(', ')}${c.hit.length > 3 ? ` e mais ${c.hit.length - 3}` : ''}`).join('\n')}\n\nNegativar mesmo assim?`)) return;
+    setBusy('novo'); setResult(null);
+    const r = await manage.send('negativas_novas', { group_id: group, items });
+    if (r.ok) { setText(''); await load(); }
+    setBusy('');
+    setResult({ ok: r.ok, text: r.ok ? `Feito no Google: ${r.text}${r.body.skipped ? `. ${r.body.skipped} já ${r.body.skipped === 1 ? 'existia' : 'existiam'}` : ''}.` : r.text });
+  };
+  const remove = async (x: Negative) => {
+    if (!window.confirm(`Tirar a negativa ${quoted(x.texto, x.tipo)} ${x.grupo_id ? `do grupo ${x.grupo}` : 'da campanha'}? O anúncio pode voltar a aparecer para essas buscas.`)) return;
+    setBusy(x.id); setResult(null);
+    const r = await manage.send('negativa_remover', { id: x.id });
+    if (r.ok) await load();
+    setBusy('');
+    setResult({ ok: r.ok, text: r.ok ? `Negativa removida: ${r.text}.` : r.text });
+  };
+  const all = data?.negatives || [];
+  const shown = all.filter(x => (!groupId || !x.grupo_id || x.grupo_id === groupId) && x.texto.toLowerCase().includes(query.trim().toLowerCase()));
+
+  return (
+    <Frame title="Palavras-chave negativas" onClose={onClose} ui={ui}>
+      <div className={`text-xs ${ui.textMuted}`}>O anúncio deixa de aparecer para as buscas que você negativar, mesmo que ninguém tenha pesquisado ainda.</div>
+      <textarea value={text} onChange={e => setText(e.target.value)} rows={4} placeholder={'Uma por linha, por exemplo:\nfree\namazon'} aria-label="Palavras-chave negativas novas" className={`${s.input} w-full font-mono`} />
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={match} onChange={e => setMatch(e.target.value as Match)} aria-label="Tipo de correspondência" className={s.input}>
+          <option value="PHRASE">Frase: &quot;palavra&quot;</option><option value="EXACT">Exata: [palavra]</option><option value="BROAD">Ampla: palavra</option>
+        </select>
+        <select value={group} onChange={e => setGroup(e.target.value)} aria-label="Onde a negativa vale" className={`${s.input} max-w-full sm:max-w-[300px]`}>
+          <option value="">Na campanha toda</option>
+          {manage.groups.map(g => <option key={g.id} value={g.id}>Só no grupo {g.nome}{g.status !== 'ENABLED' ? ' (pausado)' : ''}</option>)}
+        </select>
+        <button onClick={submit} disabled={!!busy || !data || !items.length || !!problem} className={s.solid}>{busy === 'novo' ? <Loader2 size={13} className="animate-spin" /> : <Ban size={13} aria-hidden="true" />} Negativar{items.length > 1 ? ` ${items.length} palavras` : ''} {where}</button>
+      </div>
+      <div className={`text-[11px] ${ui.textMuted}`}>{MATCH_HELP[match]} Uma linha escrita com &quot;aspas&quot; ou [colchetes] usa o tipo dela. A negativa não pega plural nem variação: inclua cada forma.</div>
+      {problem && <div className="text-xs text-neg">Palavra-chave {problem}.</div>}
+      {clashes.length > 0 && (
+        <div className="rounded-lg border border-warn/40 bg-warn/5 px-3 py-2.5 text-xs space-y-1">
+          <div className={`font-semibold ${ui.textHead}`}>Isto bloqueia palavras-chave que estão rodando</div>
+          {clashes.slice(0, 5).map(c => <div key={quoted(c.k.text, c.k.match)} className={ui.textHead}><span className="font-mono">{quoted(c.k.text, c.k.match)}</span> bloqueia {c.hit.slice(0, 4).map(h => quoted(h.texto, h.tipo)).join(', ')}{c.hit.length > 4 ? ` e mais ${c.hit.length - 4}` : ''}</div>)}
+          {clashes.length > 5 && <div className={ui.textMuted}>e mais {clashes.length - 5} negativas.</div>}
+        </div>
+      )}
+      <ResultLine result={result} />
+
+      <div className={`border-t ${ui.borderCol} pt-3 space-y-2`}>
+        {error ? <div className="text-xs text-neg">{error} <RowAction label="Tentar de novo" onClick={load} /></div>
+          : !data ? <div className={`text-xs ${ui.textMuted}`}><Loader2 size={12} className="inline animate-spin mr-1" /> lendo as negativas…</div> : <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className={`text-xs font-medium ${ui.textHead}`}>Já negativadas no Google ({shown.length === all.length ? all.length : `${shown.length} de ${all.length}`})</div>
+            {all.length > 8 && <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar negativa" aria-label="Buscar negativa" className={s.input} />}
+          </div>
+          {!shown.length && <div className={`text-xs ${ui.textMuted}`}>{all.length ? 'Nenhuma negativa encontrada.' : 'Nenhuma ainda.'}</div>}
+          <div className="max-h-72 overflow-y-auto">
+            {shown.map(x => (
+              <div key={x.id} className={`flex items-center justify-between gap-3 border-b last:border-b-0 ${ui.borderCol} py-1.5 text-[13px] ${ui.textHead}`}>
+                <span className="min-w-0 break-words"><span className="font-mono">{quoted(x.texto, x.tipo)}</span> <span className={`text-[11px] ${ui.textMuted}`}>{x.grupo_id ? `grupo ${x.grupo}` : 'campanha toda'}</span></span>
+                <RowAction label="Tirar" busy={busy === x.id} onClick={() => { if (!busy) remove(x); }} danger />
+              </div>
+            ))}
+          </div>
+          {data.lists.length > 0 && <div className={`text-[11px] ${ui.textMuted}`}>A campanha também usa {data.lists.length === 1 ? 'a lista compartilhada' : 'as listas compartilhadas'} {data.lists.map(l => `${l.nome} (${l.palavras})`).join(', ')}. Lista compartilhada só muda no Google Ads, porque vale para outras campanhas.</div>}
+        </>}
+      </div>
     </Frame>
   );
 }

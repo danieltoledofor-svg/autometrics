@@ -3,7 +3,7 @@ import { supabaseAdmin, getRequestUser } from '@/lib/googleAds/server';
 import { addUsage } from '@/lib/googleAds/sync';
 import { GoogleAdsError, search } from '@/lib/googleAds/client';
 import { campaignAccess, canEdit, setKeywordStatus } from '@/lib/googleAds/edit';
-import { addCampaignAsset, addKeywords, changeKeywordMatch, addLocation, createAd, createGroup, readAdDetail, readAds, readCampaignAssets, readGroupKeywords, readLocations, readPagePlaces, checkPage, swapPage, Refused, removeCampaignAsset, removeLocation, renameGroup, setAdStatus, setGroupStatus, updateAd, type Match } from '@/lib/googleAds/manage';
+import { addCampaignAsset, addKeywords, addNegatives, changeKeywordMatch, addLocation, createAd, createGroup, readAdDetail, readAds, readCampaignAssets, readGroupKeywords, readLocations, readNegatives, readPagePlaces, checkPage, swapPage, Refused, removeCampaignAsset, removeLocation, removeNegativeKeyword, renameGroup, setAdStatus, setGroupStatus, updateAd, type Match } from '@/lib/googleAds/manage';
 import { readExemptions } from '@/lib/googleAds/exemption';
 import { adviseAd } from '@/lib/googleAds/adAdvice';
 import { aiEnabled } from '@/lib/ai/openrouter';
@@ -18,6 +18,7 @@ export const maxDuration = 60;
  * GET  ?product_id=…&ver=anuncios   os anúncios com o texto inteiro (para copiar)
  * GET  ?product_id=…&ver=locais     os locais incluídos e excluídos
  * GET  ?product_id=…&ver=palavras   as palavras-chave de cada grupo, com cliques e conversões de 30 dias (para copiar num grupo novo)
+ * GET  ?product_id=…&ver=negativas  as negativas da campanha e dos grupos, e as palavras-chave que estão rodando
  * GET  ?product_id=…&ver=anuncio&ad=grupo~anúncio   um anúncio com o que cada título e descrição rendeu em 30 dias
  * GET  ?product_id=…&ver=recursos   sitelinks e frases de destaque da campanha, com impressões e cliques
  * GET  ?product_id=…&ver=paginas[&testar=url]   cada anúncio e sitelink com a página dele (e se a página nova abre)
@@ -26,6 +27,8 @@ export const maxDuration = 60;
  *                    inclui palavras-chave num grupo (também a partir de um termo de pesquisa ou copiadas de outro grupo)
  *   palavra_status   { keyword: "grupo~palavra", status }  pausa ou reativa uma palavra-chave
  *   palavra_tipo     { keyword: "grupo~palavra", match }   troca exata / frase / ampla (cria a nova e retira a antiga, num pedido só)
+ *   negativas_novas  { group_id?, items: [{ text, match }] }  negativa palavras na campanha toda, ou só num grupo
+ *   negativa_remover { id }                                tira uma negativa (id de ver=negativas)
  *   grupo_novo       { name, target?, copy_from?, paused?, keywords?, ad?, assets? }
  *                    cria um grupo; com copy_from leva palavras-chave e anúncios; sem copy_from, palavras-chave
  *                    ([{ text, match }], pelo menos uma) e anúncio ({ titulos, descricoes, url, caminho1, caminho2 }) são
@@ -75,6 +78,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ allowed: true, places: r.places, aviso: r.aviso, pagina });
     }
     if (what === 'palavras') { const r = await readGroupKeywords(ctx, campaignId); await addUsage(r.calls).catch(() => {}); return NextResponse.json({ allowed: true, groups: r.groups }); }
+    if (what === 'negativas') { const { calls, ...r } = await readNegatives(ctx, campaignId); await addUsage(calls).catch(() => {}); return NextResponse.json({ allowed: true, ...r }); }
     if (what === 'locais') { const r = await readLocations(ctx, campaignId); await addUsage(r.calls).catch(() => {}); return NextResponse.json({ allowed: true, locations: r.locations }); }
     const rows = await search(ctx, `SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.target_cpa_micros FROM ad_group WHERE campaign.id = ${Number(campaignId)} AND ad_group.status != 'REMOVED'`);
     await addUsage(1).catch(() => {});
@@ -133,6 +137,14 @@ export async function POST(request: Request) {
       const r = await setKeywordStatus(ctx, campaignId, String(body.keyword || ''), status);
       kind = status === 'PAUSED' ? 'pausar_palavra' : 'ativar_palavra'; target = r.label; key = r.resource; calls = r.calls;
       await patch('keyword', String(body.keyword), { status });
+    } else if (action === 'negativas_novas') {
+      // Sem tipo reconhecido, o pedido é recusado: adivinhar poderia bloquear mais buscas do que o pedido.
+      const items = (Array.isArray(body.items) ? body.items : []).slice(0, 250).map((k: any) => ({ text: String(k?.text || ''), match: String(k?.match || '') as Match }));
+      const r = await addNegatives(ctx, campaignId, String(body.group_id || ''), items);
+      target = `${r.added.slice(0, 6).join(', ')}${r.added.length > 6 ? ` e mais ${r.added.length - 6}` : ''} (${r.where})`; calls = r.calls; extra = { added: r.added.length, skipped: r.skipped };
+    } else if (action === 'negativa_remover') {
+      const r = await removeNegativeKeyword(ctx, campaignId, String(body.id || ''));
+      target = r.label; key = String(body.id); calls = r.calls;
     } else if (action === 'grupo_novo') {
       const a = body.ad && typeof body.ad === 'object' ? body.ad : null;
       const r = await createGroup(ctx, campaignId, {
