@@ -9,6 +9,7 @@ import { TranscriptBanner } from './TranscriptBanner';
 import { TopoAnalysis } from './TopoAnalysis';
 import { Funnel, Segments, Changes } from './VturbScreen';
 import { VturbAsk } from './VturbAsk';
+import { Retention } from './RetentionChart';
 
 /**
  * Aba "VTurb": a análise do topo de funil (3 dias × 7 dias), o caminho do
@@ -264,92 +265,9 @@ export function VturbTab({ productId, startDate, endDate, ui }: { productId: str
         </>
       )}
 
-      {data?.curve && <Retention curve={data.curve} before={data.screen?.retention_before || null} history={data.screen ? data.screen.retention_history : true} drops={data.topo?.drops || []} ui={ui} />}
+      {data?.curve && <Retention curve={data.curve} before={data.screen?.retention_before || null} plays={data.screen?.retention_plays ?? null} history={data.screen ? data.screen.retention_history : true} drops={data.topo?.drops || []} ui={ui} />}
 
       {data?.keywords && !(data?.screen && data.screen.segments.visits.gclid > 0) && <Keywords kw={data.keywords} money={money} ui={ui} />}
-    </div>
-  );
-}
-
-function Retention({ curve, before, history, drops, ui }: { curve: any; before: any; history: boolean; drops: any[]; ui: Ui }) {
-  const { isDark, bgCard, borderCol, textHead, textMuted } = ui;
-  const old: [number, number][] | null = before?.points?.length ? before.points : null;
-  const W = 1000, H = 210, top = 10;
-  const x = (t: number) => (t / curve.duration) * W;
-  const y = (p: number) => H - (p / 100) * (H - top);
-  const pts: [number, number][] = curve.points;
-  const line = pts.map(([t, p]) => `${x(t).toFixed(1)},${y(p).toFixed(1)}`).join(' ');
-  const area = `M0,${H} L${line.split(' ').join(' L')} L${x(pts[pts.length - 1][0]).toFixed(1)},${H} Z`;
-  // O desenho em SVG pede a cor pronta: os mesmos valores dos tokens do guia (DESIGN.md).
-  const stroke = isDark ? '#9aa3ef' : '#4b56be';
-  const grid = isDark ? '#23252a' : '#e2e4e8';
-  const text = isDark ? '#f7f8f8' : '#16171a';
-  const muted = isDark ? '#8a8f98' : '#62666f';
-  const pitchColor = isDark ? '#d9913f' : '#c27a28';
-  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-  return (
-    <div className={`${bgCard} border rounded-xl px-5 py-4 space-y-3`}>
-      <div className="flex justify-between items-baseline gap-3 flex-wrap">
-        <div className={`text-sm font-semibold ${textHead}`}>Retenção do vídeo · 7 dias ({ddmm(curve.period[0])}–{ddmm(curve.period[1])})</div>
-        <div className={`text-xs ${textMuted}`}>% de quem deu play que ainda está assistindo · semana fechada, atualizada 1 vez por dia (não segue o período da tela)</div>
-      </div>
-      <svg viewBox={`0 0 ${W} ${H + 20}`} className="w-full h-auto block" role="img"
-        aria-label={`Curva de retenção. ${curve.notes.join('. ')}`}>
-        {[top, (H + top) / 2, H].map(v => <line key={v} x1={0} y1={v} x2={W} y2={v} stroke={grid} strokeWidth={1} />)}
-        <path d={area} fill={stroke} fillOpacity={0.15} />
-        {old && <polyline points={old.filter(([t]) => t <= curve.duration).map(([t, p]) => `${x(t).toFixed(1)},${y(p).toFixed(1)}`).join(' ')} fill="none" stroke={muted} strokeWidth={2} strokeDasharray="6 5" />}
-        <polyline points={line} fill="none" stroke={stroke} strokeWidth={2.5} />
-        {curve.pitch_time && (
-          <>
-            <line x1={x(curve.pitch_time)} y1={0} x2={x(curve.pitch_time)} y2={H} stroke={pitchColor} strokeWidth={1.5} strokeDasharray="4 4" />
-            <text x={x(curve.pitch_time) - 6} y={24} fill={pitchColor} fontSize={13} textAnchor="end" fontWeight={600}>
-              pitch {fmt(curve.pitch_time)} · {Math.round(curve.pitch_pct)}%
-            </text>
-          </>
-        )}
-        {curve.marks.map((m: any, i: number) => {
-          const cx = x(m.t), cy = y(m.pct);
-          const right = cx < W - 140;
-          return (
-            <g key={i}>
-              <circle cx={cx} cy={cy} r={4} fill={stroke} />
-              <text x={right ? cx + 8 : cx - 8} y={i % 2 ? cy + 18 : cy - 8} fill={text} fontSize={12} textAnchor={right ? 'start' : 'end'}>{m.label}</text>
-            </g>
-          );
-        })}
-        {[0, 1 / 3, 2 / 3, 1].map(f => (
-          <text key={f} x={f * W} y={H + 16} fill={muted} fontSize={11} textAnchor={f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}>{fmt(f * curve.duration)}</text>
-        ))}
-      </svg>
-      <div className={`flex gap-6 flex-wrap text-xs text-ink-muted`}>
-        {curve.notes.map((n: string) => <span key={n}>{n}</span>)}
-      </div>
-      {old ? (
-        <div className={`text-xs ${textMuted} space-y-1`}>
-          <div className="flex gap-5 flex-wrap">
-            <span><span className="inline-block w-5 align-middle" style={{ borderTop: `2.5px solid ${stroke}` }} /> esta semana ({ddmm(curve.period[0])}–{ddmm(curve.period[1])})</span>
-            <span><span className="inline-block w-5 align-middle" style={{ borderTop: `2px dashed ${muted}` }} /> semana anterior ({ddmm(before.period[0])}–{ddmm(before.period[1])})</span>
-          </div>
-          {before.changes?.length > 0 && (
-            <div>Alterações entre as duas: {before.changes.slice(0, 4).map((c: any) => `${ddmm(c.date)} ${c.text}`).join(' · ')}{before.changes.length > 4 ? ` · e mais ${before.changes.length - 4}` : ''}</div>
-          )}
-        </div>
-      ) : (
-        <div className={`text-xs ${textMuted}`}>{history
-          ? 'A curva da semana anterior aparece aqui, tracejada, assim que houver uma semana fechada guardada (a primeira leva cerca de 7 dias).'
-          : 'Para comparar com a semana anterior, rode migration_vturb_historico.sql no Supabase.'}</div>
-      )}
-      {drops.some(d => d.vsl) && (
-        <div className={`pt-3 border-t ${borderCol} space-y-2`}>
-          <div className={`text-[11px] font-semibold ${textMuted}`}>O que o vídeo diz onde mais gente sai (≈ pela posição na transcrição)</div>
-          {drops.filter(d => d.vsl).map(d => (
-            <div key={d.label} className="grid grid-cols-[150px_1fr] gap-3 text-xs">
-              <div className={textHead}>{d.label}<div className={textMuted}>saem {d.left}</div></div>
-              <div className={`italic text-ink-muted`}>{d.vsl}</div>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

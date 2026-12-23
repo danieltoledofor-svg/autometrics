@@ -182,12 +182,15 @@ export async function computeScreen(productId: string, startRaw: string | null, 
     .sort((a, b) => b.date.localeCompare(a.date));
 
   // ── Retenção da semana anterior ──────────────────────────────────────────
+  // Quantas pessoas deram play na semana de cada curva: transforma o % da retenção em pessoas.
+  const playsIn = (a: string, b: string) => vdays.reduce((t, v) => (v.date >= a && v.date <= b ? t + n(v.started) : t), 0) || null;
+
   let before: any = null;
   if (retention && previous?.length) {
     const limit = addDays(String(retention.start_date), -1);       // a mais nova que não divide dias com a atual
     const hit = previous.find(p => String(p.end_date) <= limit && Array.isArray(p.curve) && p.curve.length);
     if (hit) {
-      before = { points: hit.curve, period: [hit.start_date, hit.end_date], pitch_time: hit.pitch_time, duration: hit.duration };
+      before = { points: hit.curve, period: [hit.start_date, hit.end_date], pitch_time: hit.pitch_time, duration: hit.duration, plays: playsIn(String(hit.start_date), String(hit.end_date)) };
       before.changes = days.length ? await soft(db.from('daily_metrics').select('date, notes').eq('product_id', productId).gt('date', hit.end_date).lte('date', retention.end_date).not('notes', 'is', null)
         .then(r => (r.data || []).flatMap(d => autoLines(d.notes).map(l => ({ date: d.date, text: l.text })))), [] as any[]) : [];
     }
@@ -197,6 +200,7 @@ export async function computeScreen(productId: string, startRaw: string | null, 
     period: [start, end], today, d3: [d3start, end], d7: [d7start, end], all: [firstDay, today],
     steps, stepsToday: windowOf(today, today), steps3: windowOf(d3start, end), steps7: windowOf(d7start, end), stepsAll: windowOf(firstDay, today),
     segments, changes,
+    retention_plays: retention ? playsIn(String(retention.start_date), String(retention.end_date)) : null,
     retention_before: before, retention_history: previous !== null,
   };
 }
