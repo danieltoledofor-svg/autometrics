@@ -7,7 +7,8 @@ import {
   fetchPage, absolutize, findVturb, replaceVturb, injectAutometrics, findTrackers, removeTrackers, titleOf, setTitle,
   findLinks, brandOf, applyReplacements, findImages, swapUrls, splitAiPage, producerDigest, hostOf, safeUrl,
 } from '@/lib/pages/html';
-import { listSites, uploadFiles, safePath } from '@/lib/pages/hostinger';
+import { listSites, uploadFiles, safePath, type HostingerSite } from '@/lib/pages/hostinger';
+import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, folderSlug, pageAddress } from '@/lib/pages/funnel';
 import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, AUDIT_FORMAT, type Template } from '@/lib/pages/templates';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,8 @@ export const maxDuration = 300;
  * GET  ?view=sites           sites da Hostinger
  * GET  ?view=cost            gasto da IA nas páginas + saldo do OpenRouter
  * POST { action, ... }       clone_read, clone_save, generate, audit, save, delete,
- *                            template_save, template_delete, hosting_save, hosting_remove, publish
+ *                            template_save, template_delete, hosting_save, hosting_remove, publish,
+ *                            link (bridge → VSL), vsl_address, publish_funnel (as duas de uma vez)
  */
 
 async function owner(request: Request) {
@@ -72,7 +74,13 @@ export async function GET(request: Request) {
     const { data, error } = await db.from('pages').select('*').eq('id', id).eq('user_id', own.user.id).maybeSingle();
     if (error) return bad(missingTable(error) ? MIGRATION : error.message, 409);
     if (!data) return bad('Página não encontrada.', 404);
-    return NextResponse.json({ page: data });
+    // O outro lado do funil: a VSL desta página e as bridges que levam a ela.
+    const cols = 'id, kind, name, status, html, notes, domain, folder, published_url';
+    const [{ data: vsl }, { data: bridges }] = await Promise.all([
+      data.inputs?.vslPageId ? db.from('pages').select(cols).eq('id', data.inputs.vslPageId).eq('user_id', own.user.id).maybeSingle() : Promise.resolve({ data: null }),
+      db.from('pages').select('id, name, status, published_url').eq('user_id', own.user.id).eq('inputs->>vslPageId', id).order('updated_at', { ascending: false }),
+    ]);
+    return NextResponse.json({ page: data, vsl: vsl || null, bridges: bridges || [], vslAddress: data.inputs?.ctaUrl || vsl?.published_url || '' });
   }
 
   if (view === 'sites') {
@@ -106,7 +114,7 @@ export async function GET(request: Request) {
   }
 
   const [{ data: pages, error }, mine, { data: host }, price] = await Promise.all([
-    db.from('pages').select('id, kind, status, name, source_url, template_key, model, cost_usd, domain, folder, published_url, published_at, created_at, updated_at')
+    db.from('pages').select('id, kind, status, name, source_url, template_key, model, cost_usd, domain, folder, published_url, published_at, created_at, updated_at, vsl_id:inputs->>vslPageId')
       .eq('user_id', own.user.id).order('updated_at', { ascending: false }).limit(300),
     userTemplates(db, own.user.id),
     db.from('page_hosting').select('updated_at').eq('user_id', own.user.id).maybeSingle(),
@@ -190,22 +198,64 @@ export async function POST(request: Request) {
         const model = PAGE_MODELS.some(m => m.id === body.model) ? String(body.model) : PAGE_MODELS[0].id;
 
         const name = String(inputs.name || t.name).slice(0, 200);
-        const { data: row, error: insertError } = await db.from('pages').insert({
-          user_id: uid, kind: t.kind, name, html: '', status: 'gerando', notes: `Escrevendo com ${model}…`, template_key: t.key, model,
-          inputs: { ...inputs, transcript: inputs.transcript ? `${String(inputs.transcript).slice(0, 200)}…` : '', comments: inputs.comments ? '(enviados)' : '' },
-        }).select('id').single();
-        if (insertError) return bad(missingTable(insertError) ? MIGRATION : insertError.message, 409);
+        const mode = t.kind === 'bridge' ? String(inputs.vslMode || 'link') : '';
+        const tVsl = mode === 'nova' ? all.find(x => x.key === inputs.vslTemplate && x.kind === 'vsl') : null;
+        if (mode === 'nova' && !tVsl) return bad('Escolha o modelo da página da VSL.');
+        if (mode === 'existente') {
+          const { data: target } = await db.from('pages').select('id').eq('id', inputs.vslPageId || '').eq('user_id', uid).maybeSingle();
+          if (!target) return bad('Escolha a página da VSL que esta bridge vai abrir.');
+        }
 
+        const row = (tpl: Template, title: string, data: any, notes: string) => ({
+          user_id: uid, kind: tpl.kind, name: title.slice(0, 200), html: '', status: 'gerando', notes, template_key: tpl.key, model,
+          inputs: { ...data, transcript: String(data.transcript || '').slice(0, 60000), comments: String(data.comments || '').slice(0, 15000) },
+        });
+        const insert = async (r: any) => {
+          const { data, error } = await db.from('pages').insert(r).select('id').single();
+          if (error) throw new Error(missingTable(error) ? MIGRATION : error.message);
+          return data.id as string;
+        };
+        const write = async (id: string, tpl: Template, data: any) => {
+          try {
+            const out = await writePage({ db, uid, t: tpl, skills, lang, model, inputs: data });
+            await db.from('pages').update({ ...out, status: 'pronta', updated_at: new Date().toISOString() }).eq('id', id);
+            return out;
+          } catch (e: any) {
+            await db.from('pages').update({ status: 'erro', notes: `A IA não conseguiu escrever a página: ${e?.message || e}`, updated_at: new Date().toISOString() }).eq('id', id);
+            return null;
+          }
+        };
+
+        // Bridge e VSL no mesmo pedido: a bridge sai primeiro, e a VSL é escrita lendo a bridge pronta.
+        if (tVsl) {
+          const vslData = { ...vslInputs(inputs), name: String(inputs.vslName || '').trim() || `${name} · VSL` };
+          const vslId = await insert(row(tVsl, vslData.name, vslData, 'Na fila: a IA escreve esta página assim que a bridge ficar pronta.'));
+          const bridgeData = { ...bridgeInputs(inputs), ctaUrl: '', vslPageId: vslId };
+          let id: string;
+          try { id = await insert(row(t, name, bridgeData, `Escrevendo com ${model}…`)); }
+          catch (e) { await db.from('pages').delete().eq('id', vslId); throw e; }
+          const linked = { ...vslData, bridgePageId: id };
+          await db.from('pages').update({ inputs: row(tVsl, vslData.name, linked, '').inputs }).eq('id', vslId);
+          after(async () => {
+            await write(id, t, bridgeData);
+            await db.from('pages').update({ notes: `Escrevendo com ${model}…` }).eq('id', vslId);
+            await write(vslId, tVsl, linked);
+          });
+          return NextResponse.json({ id, vslId, status: 'gerando' });
+        }
+
+        const data = t.kind === 'bridge' ? { ...bridgeInputs(inputs), ...(mode === 'existente' ? { ctaUrl: '', vslPageId: inputs.vslPageId } : { vslPageId: '' }) }
+          : t.kind === 'vsl' ? vslInputs(inputs) : inputs;
+        const id = await insert(row(t, name, data, `Escrevendo com ${model}…`));
         // A IA leva alguns minutos: escreve em segundo plano e a tela acompanha pelo status.
         after(async () => {
-          try {
-            const out = await writePage({ db, uid, t, skills, lang, model, inputs });
-            await db.from('pages').update({ ...out, status: 'pronta', updated_at: new Date().toISOString() }).eq('id', row.id);
-          } catch (e: any) {
-            await db.from('pages').update({ status: 'erro', notes: `A IA não conseguiu escrever a página: ${e?.message || e}`, updated_at: new Date().toISOString() }).eq('id', row.id);
+          const out = await write(id, t, data);
+          if (out && t.kind === 'vsl' && data.bridgePageId) {
+            const r = await linkPages(db, uid, data.bridgePageId, id).catch((e: any) => ({ error: e.message }));
+            if (!('ok' in r)) await db.from('pages').update({ notes: `${out.notes}\n\nAviso: a bridge ainda não aponta para esta página. Abra a bridge, vá em Funil e escolha qual link é o botão.` }).eq('id', id);
           }
         });
-        return NextResponse.json({ id: row.id, status: 'gerando' });
+        return NextResponse.json({ id, status: 'gerando' });
       }
       case 'audit': {
         const { data: page } = await db.from('pages').select('html, notes').eq('id', body.id).eq('user_id', uid).maybeSingle();
@@ -239,7 +289,22 @@ export async function POST(request: Request) {
         if (error) return bad(error.message, 500);
         return NextResponse.json({ id: data.id });
       }
+      // ── Funil: bridge ligada à página da VSL ────────────────────────────────────
+      case 'link': return NextResponse.json(await linkPages(db, uid, String(body.id), String(body.vslId || ''), String(body.from || '')));
+      case 'vsl_address': {
+        const { data: page } = await db.from('pages').select('inputs').eq('id', body.id).eq('user_id', uid).maybeSingle();
+        if (!page) return bad('Página não encontrada.', 404);
+        const address = String(body.address || '').trim() ? safeUrl(String(body.address)) : '';
+        const { error } = await db.from('pages').update({ inputs: { ...(page.inputs || {}), ctaUrl: address } }).eq('id', body.id).eq('user_id', uid);
+        if (error) return bad(error.message, 500);
+        return NextResponse.json({ address });
+      }
       case 'delete': {
+        // Bridges ligadas a esta VSL ficam com o último endereço conhecido, para o botão não quebrar.
+        const { data: gone } = await db.from('pages').select('published_url').eq('id', body.id).eq('user_id', uid).maybeSingle();
+        for (const b of await bridgesOf(db, uid, String(body.id))) {
+          await db.from('pages').update({ inputs: { ...b.inputs, vslPageId: '', ctaUrl: b.inputs.ctaUrl || gone?.published_url || '' } }).eq('id', b.id);
+        }
         const { error } = await db.from('pages').delete().eq('id', body.id).eq('user_id', uid);
         if (error) return bad(error.message, 500);
         return NextResponse.json({ ok: true });
@@ -293,49 +358,51 @@ export async function POST(request: Request) {
       case 'publish': {
         const token = await hostingToken(db, uid);
         if (!token) return bad('Ligue a Hostinger antes de publicar.');
-        const { data: page } = await db.from('pages').select('id, html, domain, folder').eq('id', body.id).eq('user_id', uid).maybeSingle();
+        const { data: page } = await db.from('pages').select('*').eq('id', body.id).eq('user_id', uid).maybeSingle();
         if (!page) return bad('Página não encontrada.', 404);
-        const sites = await listSites(token);
-        const site = sites.find(s => s.domain === body.domain);
+        const site = (await listSites(token)).find(s => s.domain === body.domain);
         if (!site) return bad('Esse domínio não está na sua Hostinger.');
-        const folder = safePath(String(body.folder || '').toLowerCase().replace(/[^a-z0-9\-_/]/g, '-').replace(/-+/g, '-').replace(/^[-/]+|[-/]+$/g, ''));
+        const folder = safePath(folderSlug(String(body.folder || '')));
 
-        // Outra página já publicada nesse endereço: só segue com confirmação.
+        let html = page.html;
+        if (needsVsl(html)) {
+          const { data: vsl } = page.inputs?.vslPageId ? await db.from('pages').select('published_url').eq('id', page.inputs.vslPageId).eq('user_id', uid).maybeSingle() : { data: null };
+          const address = page.inputs?.ctaUrl || vsl?.published_url;
+          if (!address) return bad('A página da VSL desta bridge ainda não tem endereço. Na parte Funil, publique as duas juntas ou informe o endereço da VSL.');
+          html = resolveVsl(html, address);
+        }
         if (!body.confirm) {
-          const { data: taken } = await db.from('pages').select('id, name').eq('user_id', uid).eq('domain', site.domain).eq('folder', folder).neq('id', page.id).limit(1);
-          if (taken?.length) return NextResponse.json({ confirm: `A página "${taken[0].name}" já está publicada em ${site.domain}/${folder}/. Publicar esta no lugar dela?` });
+          const q = await takenBy(db, uid, site.domain, folder, [page.id]);
+          if (q) return NextResponse.json({ confirm: q });
         }
-
-        let html = injectAutometrics(page.html, uid, appUrl());
-        const files: { path: string; bytes: Uint8Array }[] = [];
-        const skipped: string[] = [];
-        if (body.copyImages !== false) {
-          const urls = findImages(html).filter(u => hostOf(u) !== site.domain.replace(/^www\./, '')).slice(0, 150);
-          const map: Record<string, string> = {};
-          let total = 0;
-          const take = async (u: string) => {
-            try {
-              const res = await fetch(safeUrl(u), { headers: { 'User-Agent': 'Mozilla/5.0 Autometrics' }, signal: AbortSignal.timeout(20_000) });
-              const type = res.headers.get('content-type') || '';
-              if (!res.ok || !/^image\//i.test(type)) { skipped.push(u); return; }
-              const buf = new Uint8Array(await res.arrayBuffer());
-              if (buf.byteLength > 8_000_000 || total + buf.byteLength > 80_000_000) { skipped.push(u); return; }
-              total += buf.byteLength;
-              const ext = (/image\/(png|jpe?g|gif|webp|avif|svg|x-icon|vnd\.microsoft\.icon)/i.exec(type)?.[1] || 'img').replace('jpeg', 'jpg').replace(/svg.*/, 'svg').replace(/x-icon|vnd\.microsoft\.icon/, 'ico');
-              const name = `assets/${createHash('sha1').update(u).digest('hex').slice(0, 14)}.${ext}`;
-              map[u] = name;
-              files.push({ path: `${folder}/${name}`, bytes: buf });
-            } catch { skipped.push(u); }
-          };
-          for (let i = 0; i < urls.length; i += 6) await Promise.all(urls.slice(i, i + 6).map(take));
-          html = swapUrls(html, map);
+        const out = await publishPage({ db, uid, token, site, page, folder, html, copyImages: body.copyImages !== false });
+        return NextResponse.json({ ...out, staleBridges: await vslMoved(db, uid, page, out.url) });
+      }
+      case 'publish_funnel': {
+        const token = await hostingToken(db, uid);
+        if (!token) return bad('Ligue a Hostinger antes de publicar.');
+        const { data: bridge } = await db.from('pages').select('*').eq('id', body.id).eq('user_id', uid).maybeSingle();
+        const { data: vsl } = bridge?.inputs?.vslPageId ? await db.from('pages').select('*').eq('id', bridge.inputs.vslPageId).eq('user_id', uid).maybeSingle() : { data: null };
+        if (!bridge || !vsl) return bad('Ligue uma página da VSL a esta bridge antes de publicar as duas.');
+        for (const p of [bridge, vsl]) if (p.status !== 'pronta' || !p.html) return bad(`A página "${p.name}" ainda não está pronta.`);
+        if (!needsVsl(bridge.html)) return bad('O botão desta bridge tem um endereço fixo no HTML. Ligue a VSL de novo na parte Funil.');
+        const site = (await listSites(token)).find(s => s.domain === body.domain);
+        if (!site) return bad('Esse domínio não está na sua Hostinger.');
+        const folder = safePath(folderSlug(String(body.folder || '')));
+        const vslFolder = safePath(folderSlug(String(body.vslFolder || '')));
+        if (folder === vslFolder) return bad('Use pastas diferentes para a bridge e para a VSL.');
+        if (!body.confirm) {
+          const q = [await takenBy(db, uid, site.domain, folder, [bridge.id]), await takenBy(db, uid, site.domain, vslFolder, [vsl.id])].filter(Boolean).join('\n\n');
+          if (q) return NextResponse.json({ confirm: q });
         }
-        files.push({ path: `${folder}/index.html`, bytes: new TextEncoder().encode(html) });
-        await uploadFiles(token, site, files);
-
-        const published = `https://${site.domain}/${folder}/`;
-        await db.from('pages').update({ domain: site.domain, folder, published_url: published, published_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', page.id);
-        return NextResponse.json({ url: published, images: files.length - 1, skipped: skipped.length });
+        // Primeiro a VSL: a bridge nunca entra no ar apontando para um endereço vazio.
+        const copyImages = body.copyImages !== false;
+        const outVsl = await publishPage({ db, uid, token, site, page: vsl, folder: vslFolder, html: vsl.html, copyImages });
+        const stale = await vslMoved(db, uid, vsl, outVsl.url, bridge.id);
+        try {
+          const outBridge = await publishPage({ db, uid, token, site, page: bridge, folder, html: resolveVsl(bridge.html, outVsl.url), copyImages });
+          return NextResponse.json({ bridge: outBridge, vsl: outVsl, staleBridges: stale });
+        } catch (e: any) { return bad(`A VSL subiu (${outVsl.url}), mas a bridge não: ${e?.message || e}`, 502); }
       }
       default:
         return bad('Ação desconhecida.');
@@ -343,6 +410,85 @@ export async function POST(request: Request) {
   } catch (e: any) {
     return bad(e?.message || 'Erro inesperado.', 500);
   }
+}
+
+/** Na bridge, o formulário não leva os campos da VSL (o player iria parar dentro da bridge). */
+const bridgeInputs = ({ vturb, ctaMode, pitchTime, advertorialUrl, producerUrl, checkout2, checkout3, checkout6, bridgePageId, otoUrl, vslMode, vslTemplate, vslName, ...rest }: any) => rest;
+const vslInputs = ({ ctaUrl, otoUrl, vslMode, vslTemplate, vslName, vslPageId, ...rest }: any) => rest;
+
+async function bridgesOf(db: any, uid: string, vslId: string): Promise<any[]> {
+  const { data } = await db.from('pages').select('id, name, inputs, published_url').eq('user_id', uid).eq('inputs->>vslPageId', vslId);
+  return data || [];
+}
+
+/** Liga a bridge à VSL: o endereço fixo do botão vira a marca. Sem achar o botão, devolve os links para o usuário escolher. */
+async function linkPages(db: any, uid: string, bridgeId: string, vslId: string, from = ''): Promise<{ ok: true } | { links: { url: string; text: string; count: number }[] }> {
+  const { data } = await db.from('pages').select('id, html, status, inputs').eq('user_id', uid).in('id', [bridgeId, vslId]);
+  const bridge = data?.find((p: any) => p.id === bridgeId);
+  if (!bridge || bridgeId === vslId || !data.some((p: any) => p.id === vslId)) throw new Error('Página não encontrada.');
+  if (bridge.status !== 'pronta') throw new Error('Espere a bridge ficar pronta para ligar a página da VSL.');
+  let html = bridge.html;
+  if (!needsVsl(html)) {
+    const r = tokenizeVsl(html, from || bridge.inputs?.ctaUrl || '');
+    if (!r.count) return { links: findLinks(html) };
+    html = r.html;
+  }
+  const { error } = await db.from('pages').update({ html, inputs: { ...(bridge.inputs || {}), vslPageId: vslId, ctaUrl: '' }, updated_at: new Date().toISOString() }).eq('id', bridgeId);
+  if (error) throw new Error(error.message);
+  return { ok: true };
+}
+
+/** A VSL ganhou endereço pelo Autometrics: ele passa a valer nas bridges ligadas. Devolve as que estão no ar com o endereço antigo. */
+async function vslMoved(db: any, uid: string, vsl: any, url: string, except = ''): Promise<string[]> {
+  const stale: string[] = [];
+  for (const b of await bridgesOf(db, uid, vsl.id)) {
+    const before = b.inputs.ctaUrl || vsl.published_url;
+    if (b.inputs.ctaUrl) await db.from('pages').update({ inputs: { ...b.inputs, ctaUrl: '' } }).eq('id', b.id);
+    if (b.id !== except && b.published_url && before !== url) stale.push(b.name);
+  }
+  return stale;
+}
+
+/** Outra página já publicada nesse endereço: só segue com confirmação. */
+async function takenBy(db: any, uid: string, domain: string, folder: string, ids: string[]): Promise<string> {
+  const { data } = await db.from('pages').select('id, name').eq('user_id', uid).eq('domain', domain).eq('folder', folder);
+  const other = (data || []).find((p: any) => !ids.includes(p.id));
+  return other ? `A página "${other.name}" já está publicada em ${domain}/${folder}/. Publicar esta no lugar dela?` : '';
+}
+
+/** Sobe uma página (e as imagens dela) para a pasta do domínio e guarda o endereço. */
+async function publishPage({ db, uid, token, site, page, folder, html: source, copyImages }: { db: any; uid: string; token: string; site: HostingerSite; page: any; folder: string; html: string; copyImages: boolean }) {
+  let html = injectAutometrics(source, uid, appUrl());
+  const files: { path: string; bytes: Uint8Array }[] = [];
+  const skipped: string[] = [];
+  if (copyImages) {
+    const urls = findImages(html).filter(u => hostOf(u) !== site.domain.replace(/^www\./, '')).slice(0, 150);
+    const map: Record<string, string> = {};
+    let total = 0;
+    const take = async (u: string) => {
+      try {
+        const res = await fetch(safeUrl(u), { headers: { 'User-Agent': 'Mozilla/5.0 Autometrics' }, signal: AbortSignal.timeout(20_000) });
+        const type = res.headers.get('content-type') || '';
+        if (!res.ok || !/^image\//i.test(type)) { skipped.push(u); return; }
+        const buf = new Uint8Array(await res.arrayBuffer());
+        if (buf.byteLength > 8_000_000 || total + buf.byteLength > 80_000_000) { skipped.push(u); return; }
+        total += buf.byteLength;
+        const ext = (/image\/(png|jpe?g|gif|webp|avif|svg|x-icon|vnd\.microsoft\.icon)/i.exec(type)?.[1] || 'img').replace('jpeg', 'jpg').replace(/svg.*/, 'svg').replace(/x-icon|vnd\.microsoft\.icon/, 'ico');
+        const name = `assets/${createHash('sha1').update(u).digest('hex').slice(0, 14)}.${ext}`;
+        map[u] = name;
+        files.push({ path: `${folder}/${name}`, bytes: buf });
+      } catch { skipped.push(u); }
+    };
+    for (let i = 0; i < urls.length; i += 6) await Promise.all(urls.slice(i, i + 6).map(take));
+    html = swapUrls(html, map);
+  }
+  files.push({ path: `${folder}/index.html`, bytes: new TextEncoder().encode(html) });
+  await uploadFiles(token, site, files);
+
+  const url = pageAddress(site.domain, folder);
+  const now = new Date().toISOString();
+  await db.from('pages').update({ domain: site.domain, folder, published_url: url, published_at: now, updated_at: now }).eq('id', page.id);
+  return { url, images: files.length - 1, skipped: skipped.length };
 }
 
 /** Monta o pedido, chama a IA e devolve a página pronta (com VTurb e Autometrics). */
@@ -360,8 +506,18 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
     let bridge = '';
     if (inputs.bridgePageId) {
       const { data } = await db.from('pages').select('name, html').eq('id', inputs.bridgePageId).eq('user_id', uid).maybeSingle();
-      if (data) bridge = `\n\n### Bridge page que leva a esta página (${data.name}) — continue o gancho e use a mesma paleta\n\`\`\`html\n${data.html.slice(0, 30000)}\n\`\`\``;
+      if (data?.html) bridge = `\n\n### Bridge page que leva a esta página (${data.name}) — continue o gancho e use a mesma paleta\n\`\`\`html\n${resolveVsl(data.html, '#').slice(0, 30000)}\n\`\`\``;
     }
+    // VSL que já existe (para a bridge falar do mesmo assunto, com as mesmas cores).
+    if (inputs.vslPageId) {
+      const { data } = await db.from('pages').select('name, html').eq('id', inputs.vslPageId).eq('user_id', uid).maybeSingle();
+      if (data?.html) {
+        const css = (data.html.match(/<style\b[\s\S]*?<\/style>/gi) || []).join('\n').slice(0, 4000);
+        const text = data.html.replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 8000);
+        bridge = `\n\n### Página da VSL que esta bridge abre (${data.name}) — prepare o leitor para ela: mesmo mecanismo, mesma promessa e mesma paleta, sem repetir o título nem entregar a resposta do vídeo\nTexto: ${text}\n\nCSS:\n${css}`;
+      }
+    }
+    const token = t.kind === 'bridge' && !String(inputs.ctaUrl || '').trim() && !!inputs.vslPageId;
 
     const field = (label: string, v: any) => (v && String(v).trim() ? `- ${label}: ${String(v).trim()}` : '');
     const user = [
@@ -376,7 +532,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       field('Cluster semântico — LINHA DE SOLUÇÃO (clínica, natural, caseira…)', inputs.solution),
       field('Palavras-chave da campanha', inputs.keywords),
       field('Ângulo / gancho desejado', inputs.angle),
-      field('Link do botão (CTA) — página da VSL', inputs.ctaUrl),
+      field('Link do botão (CTA) — página da VSL', token ? `${VSL_TOKEN} (escreva exatamente assim no href de TODOS os botões; o sistema troca pelo endereço)` : inputs.ctaUrl),
       field('Modo do CTA da VSL', inputs.ctaMode === 'B' ? 'B — potes na página, revelados no pitch' : inputs.ctaMode === 'A' ? 'A — botão dentro do player da VTurb' : ''),
       field('Tempo do pitch (mm:ss)', inputs.pitchTime),
       field('URL do advertorial (back-redirect e exit-intent)', inputs.advertorialUrl),
@@ -406,6 +562,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       html = html.split('{{VTURB_EMBED}}').join('<!-- cole aqui o código do player da VTurb -->');
       vturbNote = '\n\nAviso: falta o código da VTurb. O lugar do player está marcado no HTML.';
     }
+    if (token && !needsVsl(html)) vturbNote += '\n\nAviso: a IA não ligou os botões à página da VSL. Abra o HTML e coloque {{URL_DA_VSL}} no href dos botões, ou gere de novo.';
     html = injectAutometrics(html, uid, appUrl());
     const cut = res.finish === 'length' ? '\n\nAviso: a resposta bateu no limite de tamanho e pode ter vindo cortada no fim. Confira o rodapé ou gere de novo.' : '';
     const fellBack = res.model !== model ? `\n\nA IA escolhida (${model}) falhou; a página foi escrita pela reserva (${res.model}).` : '';

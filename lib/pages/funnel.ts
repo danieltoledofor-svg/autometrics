@@ -1,0 +1,84 @@
+/**
+ * Funil bridge → página da VSL.
+ *
+ * A bridge guarda em inputs.vslPageId a página da VSL dela, e os botões ficam
+ * com a marca VSL_TOKEN no lugar do endereço. A marca só vira endereço na
+ * saída (publicar, copiar, baixar): a VSL pode ainda não ter endereço quando a
+ * bridge é escrita, e pode mudar de endereço depois.
+ */
+export const VSL_TOKEN = '{{URL_DA_VSL}}';
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Troca um endereço fixo pela marca. Só o endereço inteiro: /vsl não pega /vsl-2 nem /vsl/termos. */
+export function tokenizeVsl(html: string, from: string): { html: string; count: number } {
+  const base = from.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/[^/]+/i.test(base)) return { html, count: 0 };
+  let count = 0;
+  let out = html;
+  for (const u of new Set([base, base.replace(/&(?!amp;)/g, '&amp;')])) {
+    out = out.replace(new RegExp(`${esc(u)}/?(?=["'\`?#\\s<])`, 'g'), () => { count++; return VSL_TOKEN; });
+  }
+  return { html: out, count };
+}
+
+export const needsVsl = (html?: string | null) => !!html && html.includes(VSL_TOKEN);
+export const resolveVsl = (html: string, address: string) => html.split(VSL_TOKEN).join(address);
+
+/** Mesma limpeza na tela e no servidor: o endereço mostrado tem de ser o publicado. */
+export const folderSlug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+export const cleanDomain = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+export const pageAddress = (domain: string, folder: string) => `https://${domain}/${folder}/`;
+
+/** Campos que valem para o funil inteiro: uma página ligada herda da outra. */
+export const SHARED_FIELDS = ['lang', 'niche', 'product', 'portal', 'audience', 'pain', 'solution', 'keywords', 'angle', 'expert'] as const;
+/** Páginas antigas guardaram só o começo da transcrição e "(enviados)" nos comentários. */
+export const fullTranscript = (v?: string | null) => (v && !(v.length <= 201 && v.endsWith('…')) ? v : '');
+export const fullComments = (v?: string | null) => (v && v !== '(enviados)' ? v : '');
+
+let table: Uint32Array | null = null;
+function crc32(bytes: Uint8Array) {
+  if (!table) {
+    table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; }
+  }
+  let c = 0xffffffff;
+  for (const b of bytes) c = table[(c ^ b) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** Zip sem compressão, para poucos arquivos de texto. */
+export function makeZip(files: { path: string; text: string }[]): Uint8Array {
+  const parts: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = new TextEncoder().encode(f.path);
+    const data = new TextEncoder().encode(f.text);
+    // Do campo "versão" até "extra": igual no cabeçalho local e no índice. 0x0800 = nome em UTF-8; data fixa de 01/01/2026.
+    const common = new DataView(new ArrayBuffer(26));
+    [[0, 20], [2, 0x0800], [4, 0], [6, 0], [8, (46 << 9) | (1 << 5) | 1]].forEach(([o, v]) => common.setUint16(o, v, true));
+    common.setUint32(10, crc32(data), true);
+    common.setUint32(14, data.length, true);
+    common.setUint32(18, data.length, true);
+    common.setUint16(22, name.length, true);
+    const shared = new Uint8Array(common.buffer);
+    const local = new Uint8Array(30 + name.length);
+    local.set([0x50, 0x4b, 3, 4]); local.set(shared, 4); local.set(name, 30);
+    const entry = new Uint8Array(46 + name.length);
+    entry.set([0x50, 0x4b, 1, 2, 20, 0]); entry.set(shared, 6); entry.set(name, 46);
+    new DataView(entry.buffer).setUint32(42, offset, true);
+    parts.push(local, data); central.push(entry);
+    offset += local.length + data.length;
+  }
+  const size = central.reduce((s, c) => s + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, size, true); end.setUint32(16, offset, true);
+  const all = [...parts, ...central, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(offset + size + 22);
+  let at = 0;
+  for (const p of all) { out.set(p, at); at += p.length; }
+  return out;
+}

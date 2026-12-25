@@ -2,18 +2,19 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, CloudUpload, Copy, Download, ExternalLink, Loader2, Monitor, Save, Smartphone, Trash2, Wand2 } from 'lucide-react';
+import { folderSlug as slug, needsVsl, resolveVsl } from '@/lib/pages/funnel';
+import { Funil, CopyHtml, saveFile } from './Funil';
 import { api, cls, ErrorBox, Seg, post, usd, when, KIND_LABEL, Field, Text, areaCls, Notice } from './shared';
 
-const slug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-
 /** Prévia sem o script do Autometrics: abrir a prévia não pode virar visita. */
-const previewHtml = (html: string) => html.replace(/<script\b[^>]*\/am\.js[^>]*>\s*<\/script\s*>/gi, '');
+const previewHtml = (html: string) => resolveVsl(html, '#').replace(/<script\b[^>]*\/am\.js[^>]*>\s*<\/script\s*>/gi, '');
 
-export function Editor({ id, models, onBack, onChanged }: { id: string; models: any[]; onBack: () => void; onChanged: () => void }) {
+export function Editor({ id, models, pages, hosting, onBack, onChanged, onOpen, onCreate }: { id: string; models: any[]; pages: any[]; hosting: boolean; onBack: () => void; onChanged: () => void; onOpen: (id: string) => void; onCreate: (start: { kind: 'bridge' | 'vsl'; from: string }) => void }) {
   const [page, setPage] = useState<any>(null);
+  const [funnel, setFunnel] = useState<{ vsl: any; bridges: any[]; vslAddress: string }>({ vsl: null, bridges: [], vslAddress: '' });
   const [html, setHtml] = useState('');
   const [name, setName] = useState('');
-  const [view, setView] = useState<'previa' | 'html' | 'auditoria' | 'publicar'>('previa');
+  const [view, setView] = useState<'previa' | 'html' | 'auditoria' | 'funil' | 'publicar'>('previa');
   const [width, setWidth] = useState<'pc' | 'cel'>('pc');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -25,6 +26,7 @@ export function Editor({ id, models, onBack, onChanged }: { id: string; models: 
     const { ok, body } = await api(`/api/pages?id=${id}`);
     if (!ok) { setError(body.error || 'Não foi possível abrir a página.'); return null; }
     setPage(body.page);
+    setFunnel({ vsl: body.vsl, bridges: body.bridges || [], vslAddress: body.vslAddress || '' });
     setHtml(body.page.html || '');
     setName(body.page.name || '');
     return body.page;
@@ -47,8 +49,9 @@ export function Editor({ id, models, onBack, onChanged }: { id: string; models: 
     setSaving(true); setError('');
     const { ok, body } = await post({ action: 'save', id, name, html });
     setSaving(false);
-    if (!ok) { setError(body.error || 'Não foi possível salvar.'); return; }
+    if (!ok) { setError(body.error || 'Não foi possível salvar.'); return false; }
     await load(); onChanged();
+    return true;
   };
 
   const runAudit = async () => {
@@ -69,13 +72,16 @@ export function Editor({ id, models, onBack, onChanged }: { id: string; models: 
     await post({ action: 'delete', id });
     onChanged(); onBack();
   };
-  const download = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-    a.download = `${slug(name) || 'pagina'}.html`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  // Na bridge ligada, o HTML sai com o endereço da VSL; sem endereço ainda, a parte Funil resolve.
+  const output = () => {
+    if (!needsVsl(html)) return html;
+    if (funnel.vslAddress) return resolveVsl(html, funnel.vslAddress);
+    setView('funil');
+    setError('A página da VSL ainda não tem endereço. Preencha o domínio aqui embaixo e use os botões desta parte.');
+    return null;
   };
+  const download = () => { const out = output(); if (out !== null) saveFile(`${slug(name) || 'pagina'}.html`, out); };
+  const hasFunnel = ['bridge', 'clone', 'vsl'].includes(page?.kind);
 
   if (!page) return <div className="grid gap-3"><button onClick={onBack} className={`${cls.btn} ${cls.quiet} w-fit`}><ArrowLeft size={16} aria-hidden="true" /> Voltar</button><ErrorBox text={error} />{!error && <Loader2 className="animate-spin text-ink-subtle" aria-label="Carregando" />}</div>;
 
@@ -88,8 +94,9 @@ export function Editor({ id, models, onBack, onChanged }: { id: string; models: 
         {page.model && <span className={cls.help}>{page.model} · {usd(page.cost_usd)}</span>}
       </div>
 
-      {page.status === 'gerando' && <Notice><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" aria-hidden="true" /> A IA está escrevendo a página ({page.model}). Isso leva de 1 a 4 minutos; esta tela atualiza sozinha.</span></Notice>}
+      {page.status === 'gerando' && <Notice><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" aria-hidden="true" /> {page.notes?.startsWith('Na fila') ? page.notes : `A IA está escrevendo a página (${page.model}). Isso leva de 1 a 4 minutos;`} Esta tela atualiza sozinha.</span></Notice>}
       {page.status === 'erro' && <Notice tone="warn">{page.notes}</Notice>}
+      {page.kind === 'bridge' && funnel.vsl?.status === 'gerando' && <Notice>{page.status === 'gerando' ? 'Depois da bridge, a IA escreve' : 'A IA está escrevendo'} a página da VSL ligada: <strong>{funnel.vsl.name}</strong>.</Notice>}
       {page.published_url && <Notice tone="ok">Publicada em <a href={page.published_url} target="_blank" rel="noopener noreferrer" className="underline font-medium">{page.published_url}</a> · {when(page.published_at)}</Notice>}
       {page.status === 'pronta' && page.notes && (
         <details className={`${cls.card} p-4`}>
@@ -101,9 +108,10 @@ export function Editor({ id, models, onBack, onChanged }: { id: string; models: 
 
       {page.status !== 'gerando' && page.html && <>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Seg label="Parte" value={view} onChange={setView} options={[{ key: 'previa', label: 'Prévia' }, { key: 'html', label: 'HTML' }, { key: 'auditoria', label: 'Auditar copy' }, { key: 'publicar', label: 'Publicar' }]} />
+          <Seg label="Parte" value={view} onChange={setView} options={[{ key: 'previa', label: 'Prévia' }, { key: 'html', label: 'HTML' }, { key: 'auditoria', label: 'Auditar copy' }, ...(hasFunnel ? [{ key: 'funil' as const, label: 'Funil' }] : []), { key: 'publicar', label: 'Publicar' }]} />
           <div className="flex flex-wrap gap-2">
             {dirty && <button onClick={save} disabled={saving} className={`${cls.btn} ${cls.primary}`}>{saving ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Salvar</button>}
+            <CopyHtml html={output} />
             <button onClick={download} className={`${cls.btn} ${cls.secondary}`}><Download size={15} aria-hidden="true" /> Baixar .html</button>
             <button onClick={duplicate} className={`${cls.btn} ${cls.secondary}`}><Copy size={15} aria-hidden="true" /> Duplicar</button>
             <button onClick={remove} className={`${cls.btn} ${cls.quiet} hover:text-neg`}><Trash2 size={15} aria-hidden="true" /> Apagar</button>
@@ -125,7 +133,7 @@ export function Editor({ id, models, onBack, onChanged }: { id: string; models: 
 
         {view === 'html' && (
           <div className="grid gap-2">
-            <p className={cls.help}>Edite e salve. O script do Autometrics é conferido de novo ao salvar (fica sempre um só, com o seu código).</p>
+            <p className={cls.help}>Edite e salve. O script do Autometrics é conferido de novo ao salvar (fica sempre um só, com o seu código).{needsVsl(html) ? ' A marca {{URL_DA_VSL}} vira o endereço da página da VSL ao publicar, baixar ou copiar.' : ''}</p>
             <textarea value={html} onChange={e => setHtml(e.target.value)} spellCheck={false} className={`${areaCls} h-[70vh] text-[12px]`} aria-label="HTML da página" />
           </div>
         )}
@@ -144,13 +152,15 @@ export function Editor({ id, models, onBack, onChanged }: { id: string; models: 
           </div>
         )}
 
+        {view === 'funil' && <Funil page={page} html={html} {...funnel} pages={pages} hosting={hosting} prepare={async () => (dirty ? save() : true)} reload={load} onOpen={onOpen} onCreate={onCreate} />}
+
         {view === 'publicar' && <Publish page={page} name={name} dirty={!!dirty} save={save} onDone={async () => { await load(); onChanged(); }} />}
       </>}
     </div>
   );
 }
 
-function Publish({ page, name, dirty, save, onDone }: { page: any; name: string; dirty: boolean; save: () => Promise<void>; onDone: () => void }) {
+function Publish({ page, name, dirty, save, onDone }: { page: any; name: string; dirty: boolean; save: () => Promise<boolean>; onDone: () => void }) {
   const [sites, setSites] = useState<any[] | null>(null);
   const [connected, setConnected] = useState(true);
   const [domain, setDomain] = useState(page.domain || '');
@@ -171,7 +181,7 @@ function Publish({ page, name, dirty, save, onDone }: { page: any; name: string;
 
   const run = async (confirmed = false) => {
     setBusy(true); setError(''); setDone(null);
-    if (dirty) await save();
+    if (dirty && !(await save())) { setBusy(false); return; }
     const { ok, body } = await post({ action: 'publish', id: page.id, domain, folder: slug(folder.replace(/\//g, '-')), copyImages, confirm: confirmed });
     setBusy(false);
     if (!ok) { setError(body.error || 'Não foi possível publicar.'); return; }
@@ -202,6 +212,7 @@ function Publish({ page, name, dirty, save, onDone }: { page: any; name: string;
       <Notice>Só a pasta <strong>{cleanFolder || '…'}</strong> é mexida: o index.html dela é substituído e as imagens vão para {cleanFolder || '…'}/assets/. O resto do domínio fica como está.</Notice>
       <ErrorBox text={error} />
       {done && <Notice tone="ok">Publicada: <a href={done.url} target="_blank" rel="noopener noreferrer" className="underline font-medium inline-flex items-center gap-1">{done.url} <ExternalLink size={13} aria-hidden="true" /></a> · {done.images} {done.images === 1 ? 'imagem copiada' : 'imagens copiadas'}{done.skipped ? ` · ${done.skipped} ficaram no endereço original` : ''}</Notice>}
+      {done?.staleBridges?.length > 0 && <Notice tone="warn">Estas bridges ainda abrem o endereço antigo. Publique de novo: {done.staleBridges.join(', ')}.</Notice>}
       <button onClick={() => run(false)} disabled={busy || !domain || !cleanFolder} className={`${cls.btn} ${cls.primary} h-10 px-5 w-fit`}>
         {busy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <CloudUpload size={16} aria-hidden="true" />} {page.published_url ? 'Publicar de novo' : 'Publicar na Hostinger'}
       </button>

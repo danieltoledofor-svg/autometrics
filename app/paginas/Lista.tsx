@@ -14,6 +14,7 @@ export function Lista({ pages, onOpen }: { pages: any[]; onOpen: (id: string) =>
   const [kind, setKind] = useState('');
   const [q, setQ] = useState('');
   const list = pages.filter(p => (!kind || p.kind === kind) && (!q || `${p.name} ${p.published_url || ''} ${p.source_url || ''}`.toLowerCase().includes(q.toLowerCase())));
+  const names = new Map(pages.map(p => [p.id, p.name]));
   const kinds = [...new Set(pages.map(p => p.kind))];
 
   if (!pages.length) return <div className={`${cls.card} p-8 text-center text-[13px] text-ink-subtle`}>Nenhuma página ainda. Comece por <strong>Criar página</strong> ou pelo <strong>Clonador</strong>.</div>;
@@ -32,7 +33,7 @@ export function Lista({ pages, onOpen }: { pages: any[]; onOpen: (id: string) =>
             <button onClick={() => onOpen(p.id)} className="flex-1 min-w-0 text-left">
               <div className="text-[14px] font-medium text-ink truncate">{p.name}</div>
               <div className="text-xs text-ink-subtle truncate">
-                {KIND_LABEL[p.kind] || p.kind} · {when(p.updated_at)}{p.model ? ` · ${p.model.split('/')[1]} ${usd(p.cost_usd)}` : ''}{p.source_url ? ` · de ${p.source_url}` : ''}
+                {KIND_LABEL[p.kind] || p.kind} · {when(p.updated_at)}{p.model ? ` · ${p.model.split('/')[1]} ${usd(p.cost_usd)}` : ''}{p.source_url ? ` · de ${p.source_url}` : ''}{p.vsl_id && names.has(p.vsl_id) ? ` · abre a VSL: ${names.get(p.vsl_id)}` : ''}
               </div>
             </button>
             {STATUS[p.status] && <span className={`${cls.tag} ${STATUS[p.status].cls} inline-flex items-center gap-1`}>{p.status === 'gerando' && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}{STATUS[p.status].label}</span>}

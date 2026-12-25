@@ -46,6 +46,7 @@ export default function PagesPage() {
   const [meta, setMeta] = useState<any>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string>('');
+  const [start, setStart] = useState<{ kind: 'bridge' | 'vsl'; from: string } | null>(null);
 
   useEffect(() => {
     const t = localStorage.getItem('autometrics_theme') as 'dark' | 'light' | null;
@@ -69,6 +70,8 @@ export default function PagesPage() {
   const pick = (v: View) => { setView(v); try { localStorage.setItem(SAVED, v); } catch { /* ok */ } };
   const openPage = (id: string) => { window.location.hash = id; };
   const closePage = () => { history.replaceState(null, '', window.location.pathname); setOpen(''); pick('lista'); };
+
+  const createFrom = (s: { kind: 'bridge' | 'vsl'; from: string }) => { history.replaceState(null, '', window.location.pathname); setOpen(''); setStart(s); pick('criar'); };
 
   const isDark = theme === 'dark';
   const navItem = 'w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors';
@@ -109,16 +112,16 @@ export default function PagesPage() {
           <ErrorBox text={error} />
 
           {meta && (open
-            ? <Editor key={open} id={open} models={meta.models} onBack={closePage} onChanged={load} />
+            ? <Editor key={open} id={open} models={meta.models} pages={meta.pages} hosting={!!meta.hosting?.connected} onBack={closePage} onChanged={load} onOpen={openPage} onCreate={createFrom} />
             : <>
-              <Seg label="Parte da aba" value={view} onChange={pick} options={[
+              <Seg label="Parte da aba" value={view} onChange={v => { setStart(null); pick(v); }} options={[
                 { key: 'criar', label: 'Criar página' },
                 { key: 'clonar', label: 'Clonador' },
                 { key: 'lista', label: `Minhas páginas${meta.pages.length ? ` (${meta.pages.length})` : ''}${working ? ' · IA escrevendo' : ''}` },
                 { key: 'modelos', label: 'Modelos' },
                 { key: 'ajustes', label: 'Hostinger e custo' },
               ]} />
-              {view === 'criar' && <Criar meta={meta} onCreated={id => { load(); openPage(id); }} />}
+              {view === 'criar' && <Criar meta={meta} start={start} onCreated={id => { setStart(null); load(); openPage(id); }} />}
               {view === 'clonar' && <Clonador onCreated={id => { load(); openPage(id); }} />}
               {view === 'lista' && <Lista pages={meta.pages} onOpen={openPage} />}
               {view === 'modelos' && <Modelos templates={meta.templates} onChanged={load} />}
