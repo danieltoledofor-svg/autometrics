@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
 import { cls, ErrorBox, Seg, post, usd, Field, Text, Area, FileText, Notice } from './shared';
+import { EscolhaModelo, JanelaExemplo } from './Exemplo';
 
 type Kind = 'bridge' | 'vsl' | 'advertorial';
 const DRAFT = 'autometrics_paginas_rascunho';
@@ -25,6 +26,7 @@ export function Criar({ meta, onCreated }: { meta: any; onCreated: (id: string) 
   const [f, setF] = useState<typeof EMPTY>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [viewing, setViewing] = useState<any>(null);
 
   useEffect(() => {
     try {
@@ -74,12 +76,12 @@ export function Criar({ meta, onCreated }: { meta: any; onCreated: (id: string) 
           <Seg label="Tipo de página" value={kind} onChange={setKind} options={[{ key: 'bridge', label: 'Bridge page' }, { key: 'vsl', label: 'Página da VSL' }, { key: 'advertorial', label: 'Advertorial' }]} />
           <span className={cls.help}>O funil fica completo com bridge + página da VSL (+ advertorial no back-redirect).</span>
         </div>
+        <div className="grid gap-1.5 min-w-0">
+          <span className={cls.label}>Modelo de estrutura</span>
+          <EscolhaModelo options={options} value={template} onPick={setTemplate} onView={setViewing} variant={kind === 'vsl' ? f.ctaMode : undefined} />
+          {chosen && <p className={cls.help}><strong className="font-medium text-ink">{chosen.name}:</strong> {chosen.description}</p>}
+        </div>
         <div className="grid sm:grid-cols-2 gap-4">
-          <Field label="Modelo de estrutura" help={chosen?.description}>
-            <select value={template} onChange={e => setTemplate(e.target.value)} className={`${cls.input} h-10 w-full`}>
-              {options.map((t: any) => <option key={t.key} value={t.key}>{t.builtIn ? '' : '★ '}{t.name}{t.hasHtml ? ' (com HTML)' : ''}</option>)}
-            </select>
-          </Field>
           <Field label="IA que escreve" help={m ? `${m.note}${estimate !== null ? ` · custo estimado desta página: ${usd(estimate)}` : ''}` : ''}>
             <select value={model} onChange={e => setModel(e.target.value)} className={`${cls.input} h-10 w-full`}>
               {(meta?.models || []).map((x: any) => (
@@ -89,6 +91,11 @@ export function Criar({ meta, onCreated }: { meta: any; onCreated: (id: string) 
           </Field>
         </div>
       </div>
+
+      {viewing && (
+        <JanelaExemplo key={viewing.key} t={viewing} initial={viewing.kind === 'vsl' ? f.ctaMode : undefined} onClose={() => setViewing(null)}
+          onUse={v => { setTemplate(viewing.key); if (viewing.key === 'vsl-page-creator' && v) set('ctaMode')(v); setViewing(null); }} />
+      )}
 
       <div className={`${cls.card} p-4 grid sm:grid-cols-2 gap-4`}>
         <h2 className={`${cls.h2} sm:col-span-2`}>Produto e público</h2>

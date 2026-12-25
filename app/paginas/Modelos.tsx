@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Loader2, Plus, Save, Trash2 } from 'lucide-react';
+import { Eye, Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { cls, ErrorBox, post, KIND_LABEL, Field, Text, Area, FileText, Notice } from './shared';
+import { forgetExample, hasExample, JanelaExemplo, Miniatura } from './Exemplo';
 
 const KINDS = ['bridge', 'vsl', 'advertorial', 'ecom', 'skill'];
 const BLANK = { key: '', kind: 'bridge', name: '', description: '', instructions: '', html: '' };
@@ -15,6 +16,7 @@ const BLANK = { key: '', kind: 'bridge', name: '', description: '', instructions
 export function Modelos({ templates, onChanged }: { templates: any[]; onChanged: () => void }) {
   const [edit, setEdit] = useState<typeof BLANK | null>(null);
   const [view, setView] = useState<any>(null);
+  const [example, setExample] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -32,6 +34,7 @@ export function Modelos({ templates, onChanged }: { templates: any[]; onChanged:
     const { ok, body } = await post({ action: 'template_save', ...edit });
     setBusy(false);
     if (!ok) { setError(body.error || 'Não foi possível salvar.'); return; }
+    if (edit.key) forgetExample(edit.key);
     setEdit(null); onChanged();
   };
   const remove = async (key: string, name: string) => {
@@ -48,6 +51,7 @@ export function Modelos({ templates, onChanged }: { templates: any[]; onChanged:
         <button onClick={() => { setEdit({ ...BLANK }); setView(null); }} className={`${cls.btn} ${cls.primary}`}><Plus size={15} aria-hidden="true" /> Enviar modelo</button>
       </div>
       <ErrorBox text={error} />
+      {example && <JanelaExemplo key={example.key} t={example} onClose={() => setExample(null)} />}
 
       {edit && (
         <div className={`${cls.card} p-4 grid sm:grid-cols-2 gap-4`}>
@@ -101,11 +105,13 @@ export function Modelos({ templates, onChanged }: { templates: any[]; onChanged:
             <div className={`${cls.card} divide-y divide-line`}>
               {list.map(t => (
                 <div key={t.key} className="flex flex-wrap sm:flex-nowrap items-center gap-3 px-4 py-3">
-                  <div className="flex-1 min-w-0">
+                  {hasExample(t) && <div className="w-16 h-20 shrink-0 rounded-md overflow-hidden border border-line" aria-hidden="true"><Miniatura t={t} /></div>}
+                  <div className="flex-1 min-w-[180px] sm:min-w-0">
                     <div className="text-[14px] font-medium text-ink">{t.builtIn ? '' : '★ '}{t.name}{t.hasHtml && <span className={`${cls.tag} bg-surface-3 text-ink-subtle ml-2`}>HTML</span>}</div>
                     <div className="text-xs text-ink-subtle">{t.description}</div>
                   </div>
-                  <button onClick={() => open(t.key, false)} className={`${cls.btn} ${cls.secondary}`}>Ver</button>
+                  {hasExample(t) && <button onClick={() => setExample(t)} className={`${cls.btn} bg-brand/15 text-brand-text hover:bg-brand/25`}><Eye size={15} aria-hidden="true" /> Ver exemplo</button>}
+                  <button onClick={() => open(t.key, false)} className={`${cls.btn} ${cls.secondary}`}>Ver instruções</button>
                   {!t.builtIn && <>
                     <button onClick={() => open(t.key, true)} className={`${cls.btn} ${cls.secondary}`}>Editar</button>
                     <button onClick={() => remove(t.key, t.name)} aria-label={`Apagar ${t.name}`} className={`${cls.btn} ${cls.quiet} w-8 px-0 justify-center hover:text-neg`}><Trash2 size={15} aria-hidden="true" /></button>
