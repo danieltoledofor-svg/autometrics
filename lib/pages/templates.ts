@@ -29,6 +29,9 @@ const bridgeRef = (name: string) => [seed(name), seed('regras-paginas-referencia
 const vslScripts = seed('vsl-page-creator').match(/#### 4\.3 [\s\S]*?(?=#### 4\.5 )/)?.[0] || '';
 const vslRef = (name: string) => [seed(name), seed('regras-paginas-referencia'), seed('regras-vsl-referencia'), `# SCRIPTS\n\n${vslScripts}`].join('\n\n---\n\n');
 
+/** Só o sistema de retenção e as UTMs, para a VSL que não tem oferta na página. */
+const vslRetention = vslScripts.slice(Math.max(0, vslScripts.indexOf('#### 4.4 ')));
+
 export const BUILT_IN: Template[] = [
   { key: 'skill-master-copywriter', kind: 'skill', name: 'Master Copywriter (cluster semântico + ganchos)', description: 'Entra em toda página criada: cluster dor + solução, ganchos, Hook → Story → Offer e compliance.', builtIn: true, instructions: seed('skill-master-copywriter') },
   { key: 'skill-auditoria-copy', kind: 'skill', name: 'Auditoria de copy (escorregador invisível)', description: 'Usada no botão "Auditar copy" de uma página pronta.', builtIn: true, instructions: seed('skill-auditoria-copy') },
@@ -48,6 +51,7 @@ export const BUILT_IN: Template[] = [
     key: 'vsl-page-creator', kind: 'vsl', name: 'Página da VSL (DTC ou potes na página)', description: 'Player em destaque, comentários, oferta revelada no pitch, back-redirect e exit-intent para o advertorial.', builtIn: true,
     instructions: `${seed('vsl-page-creator')}\n\n---\n\n# REFERÊNCIA: design-system.md\n\n${seed('vsl-design-system')}\n\n---\n\n# REFERÊNCIA: nicho-avatars.md\n\n${seed('vsl-nicho-avatars')}`,
   },
+  { key: 'vsl-video-comentarios', kind: 'vsl', name: 'Só vídeo + comentários', description: 'A mais simples: título, vídeo e comentários. O botão de compra aparece dentro do player da VTurb.', builtIn: true, instructions: [seed('vsl-video-comentarios'), seed('regras-paginas-referencia'), `# SCRIPTS\n\n${vslRetention}`].join('\n\n---\n\n') },
   { key: 'vsl-quiz-oferta-completa', kind: 'vsl', name: 'Questionário + oferta completa', description: 'Vídeo com cara de notícia. No pitch, abre questionário, potes, benefícios, garantia e avaliações.', builtIn: true, instructions: vslRef('vsl-quiz-oferta-completa') },
   { key: 'vsl-comentarios-destaque', kind: 'vsl', name: 'Vídeo grande + conversa', description: 'Vídeo largo com os comentários logo embaixo. No pitch, entram questionário e potes.', builtIn: true, instructions: vslRef('vsl-comentarios-destaque') },
   { key: 'vsl-direta-potes', kind: 'vsl', name: 'Direta com potes', description: 'A mais enxuta: título, vídeo e, no pitch, os três pacotes.', builtIn: true, instructions: vslRef('vsl-direta-potes') },

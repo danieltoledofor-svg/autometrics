@@ -8,7 +8,7 @@
 
 export interface Part { title: string; about: string; html: string; cls?: string }
 export interface Example { note?: string; variants?: { key: string; label: string }[]; parts: Part[]; theme: Theme; sticky?: boolean }
-type Theme = 'medico' | 'bemestar' | 'noticia' | 'vsl' | 'laranja' | 'vinho' | 'vermelho' | 'dourado' | 'oferta';
+type Theme = 'medico' | 'bemestar' | 'noticia' | 'vsl' | 'laranja' | 'vinho' | 'vermelho' | 'dourado' | 'oferta' | 'amarelo';
 
 const p = (title: string, about: string, html: string, cls = ''): Part => ({ title, about, html, cls });
 const cta = (text: string, cls = '') => `<span class="cta ${cls}">${text}</span>`;
@@ -198,6 +198,14 @@ export const EXAMPLES: Record<string, (variant?: string) => Example> = {
     footer,
   ], note: v === 'B' ? 'Se a pessoa tentar voltar ou sair, vai para o advertorial. Preços de exemplo.' : 'Se a pessoa tentar voltar ou sair, vai para o advertorial.' }),
 
+  'vsl-video-comentarios': () => ({ theme: 'amarelo', parts: [
+    p('Faixa do topo', 'Linha fina que diz o que a pessoa vai assistir.', '<strong>ASSISTA AGORA: a rotina da manhã explicada passo a passo</strong>', 'top preta'),
+    p('Nome do portal e título', 'Continua o gancho da bridge, com o trecho mais forte em destaque.', '<p class="pn">[NOME DO]<b>[PORTAL]</b> | Publicidade</p><h1>A rotina de três ingredientes que o Dr. [Nome] explicou, <em>sem dieta e sem complicação</em></h1><p class="sub">O vídeo mostra como a rotina funciona. Assista até o fim.</p>', 'dark center tight'),
+    p('Vídeo da VSL', 'Player da VTurb, em pé. O botão de compra aparece dentro dele, no tempo que você configurar na VTurb.', `<div class="vert">${play('Player da VTurb')}<div class="inbtn">${cta('Botão da VTurb, no pitch')}</div></div><p class="sound"><strong>Confira se o som está ligado.</strong> Assista até o fim.</p>`, 'dark center tight'),
+    p('Comentários', 'Cartões logo abaixo do vídeo, visíveis desde o início. Só reais.', `<h2>Comentários</h2><div class="ccards">${[['Nome 1', 'Cidade, UF'], ['Nome 2', 'Cidade, UF'], ['Nome 3', 'Cidade, UF']].map(([n, c], i) => `<div class="com"><b class="av">${i + 1}</b><div><strong>[${n}]</strong> <small>[${c}]</small><br><strong>[Título do comentário]</strong><p>[Comentário real que você enviou no formulário.]</p></div></div>`).join('')}</div>`, 'alt ytop'),
+    footer,
+  ], note: 'Sem potes, sem preço e sem nada escondido na página. Sem comentários reais, entram perguntas e respostas sobre o vídeo no mesmo lugar.' }),
+
   'vsl-quiz-oferta-completa': () => ({ theme: 'oferta', parts: [
     head(),
     p('Título', 'Cara de notícia, com frase de apoio.', '<h1>Por que tanta gente depois dos 50 está mudando a primeira hora do dia</h1><p class="sub">O Dr. [Nome] explica no vídeo.</p>', 'white tight'),
@@ -257,6 +265,7 @@ const THEMES: Record<Theme, string> = {
   laranja: '--c:#d9541e;--bg:#fff;--alt:#faf5f1;--ink:#262626;--mut:#666;--f:Georgia,serif;--h:Georgia,serif',
   vinho: '--c:#b01c38;--bg:#fff;--alt:#fbf1f3;--ink:#1c1c1c;--mut:#666;--f:Georgia,serif;--h:Georgia,serif',
   vermelho: '--c:#b80d0d;--bg:#fff;--alt:#f5f5f5;--ink:#1b1b1b;--mut:#626262;--f:Arial,Helvetica,sans-serif;--h:Georgia,"Times New Roman",serif',
+  amarelo: '--c:#f7cb00;--bg:#fff;--alt:#f6f6f6;--ink:#1a1a1a;--mut:#5f5f5f;--f:Arial,Helvetica,sans-serif;--h:"Arial Black",Arial,sans-serif',
   dourado: '--c:#e8a020;--bg:#fff;--alt:#f4f5f7;--ink:#1a2940;--mut:#5b6472;--f:Arial,Helvetica,sans-serif;--h:"Arial Black",Arial,sans-serif',
   oferta: '--c:#96702f;--bg:#fff;--alt:#f4f0e6;--ink:#14264a;--mut:#5c6374;--f:Arial,Helvetica,sans-serif;--h:Georgia,serif',
 };
@@ -293,6 +302,7 @@ h1{font:700 40px/1.2 var(--h);margin:0 0 14px}h2{font:700 28px/1.25 var(--h);mar
 .navy{background:#1a2940}.pale{background:#f4f5f7;color:#4a5260}.cta.gold{color:#1a2940;box-shadow:0 5px 0 #1a2940}.cta.navy{background:#1a2940;box-shadow:0 5px 0 var(--c)}.drop+*{clear:both}.drop::first-letter{float:left;font:700 58px/.85 var(--h);margin:5px 9px 0 0}.tag{display:inline-block;background:var(--c);color:#1a2940;font-size:13px;padding:4px 10px;margin-bottom:12px}.step{display:flex;gap:14px}.step>b{width:32px;height:32px;border-radius:50%;background:var(--c);display:grid;place-items:center;flex:none}.darkbox{background:#1a2940;color:#fff;border-left:6px solid var(--c);border-radius:4px;padding:20px 24px}
 .card{background:#fff;border:1px solid #ddd3bd;border-radius:18px;padding:26px;max-width:480px;margin:0 auto;box-shadow:0 8px 24px rgba(0,0,0,.07)}.opt{display:flex;justify-content:space-between;align-items:center;border:1px solid #ddd;border-radius:10px;padding:12px 16px;margin-bottom:10px}.opt i{width:18px;height:18px;border:1px solid #888;border-radius:50%}.card .bar i{display:block}.acc{display:flex;justify-content:space-between;border:1px solid var(--ink);border-radius:6px;padding:12px 14px;margin-bottom:10px;font-weight:700}.light{font-weight:400}section.widein>.in{max-width:940px}
 @media(min-width:960px){.wside{display:grid;grid-template-columns:1fr 170px;gap:28px}.wside aside{display:block;padding-top:130px}section:has(.wside)>.in{max-width:940px}}
+.top.preta{background:#000;color:var(--c);border-bottom:3px solid var(--c)}.pn{font-size:13px;letter-spacing:1px;color:#a5abb3}.pn b,.dark h1 em{color:var(--c)}.vert{position:relative;max-width:420px;margin:0 auto}.vert .video{aspect-ratio:4/5}.vert .video span{bottom:92px}.vert .play:after{border-left-color:#1a1a1a}.inbtn{position:absolute;left:16px;right:16px;bottom:16px}.inbtn .cta{color:#1a1a1a;font-size:16px;margin:0 auto}.sound strong{color:var(--c)}.ytop{border-top:5px solid var(--c)}.ccards .com{background:#fff;border:1px solid #ddd;border-left:4px solid var(--c);border-radius:4px;padding:18px;margin:0 0 14px}.ccards .av{color:#1a1a1a}
 @media(max-width:767px){body{font-size:17px}.also,.cards.two{grid-template-columns:1fr 1fr}.cards.two{grid-template-columns:1fr}.stat{font-size:46px}.mast,.strip{padding-left:18px;padding-right:18px}h1{font-size:29px}h2{font-size:24px}.sub{font-size:18px}section{padding:34px 18px}.cards,.split,.pots{grid-template-columns:1fr}.split.rev .img{order:0}.split .cta{margin-left:auto}.pot6{order:1}.pot3{order:2}.pot2{order:3}.pots{gap:24px}.cta.big{font-size:20px;padding:18px 24px}.img{height:200px}.img.tall{height:220px}.portal{padding:12px 16px;font-size:15px}
 .sticky.show{display:block;position:fixed;bottom:0;left:0;right:0;z-index:9;background:#fff;padding:10px 14px;border-top:1px solid #ccc}.sticky .cta{width:100%;margin:0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}`;

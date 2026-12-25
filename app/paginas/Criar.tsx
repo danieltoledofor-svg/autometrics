@@ -46,10 +46,11 @@ export function Criar({ meta, onCreated }: { meta: any; onCreated: (id: string) 
   const bridges = (meta?.pages || []).filter((p: any) => p.kind === 'bridge' && p.status !== 'erro');
   const set = (k: keyof typeof EMPTY) => (v: string) => setF(cur => ({ ...cur, [k]: v }));
 
-  // Os modelos de VSL com oferta na página precisam dos campos dos potes (modo B).
+  // Os modelos de VSL com oferta na página precisam dos campos dos potes (modo B); o só de vídeo é sempre botão no player.
   const pick = (key: string) => {
     setTemplate(key);
     if (['vsl-quiz-oferta-completa', 'vsl-comentarios-destaque', 'vsl-direta-potes'].includes(key)) set('ctaMode')('B');
+    if (key === 'vsl-video-comentarios') set('ctaMode')('A');
   };
 
   // Custo estimado: prompt (modelo + skills + formulário) e ~12 mil tokens de página.
@@ -134,8 +135,8 @@ export function Criar({ meta, onCreated }: { meta: any; onCreated: (id: string) 
         {kind === 'bridge' && <Field label="Link do botão: página da VSL *" wide><Text value={f.ctaUrl} onChange={set('ctaUrl')} placeholder="https://seudominio.com/vsl/" /></Field>}
         {kind === 'vsl' && <>
           <Field label="Código da VTurb (embed completo) *" wide help="Cole como a VTurb entrega. O sistema coloca no lugar do player sem mudar nada."><Area rows={4} value={f.vturb} onChange={set('vturb')} placeholder='<vturb-smartplayer id="vid-..."></vturb-smartplayer> <script ...></script>' /></Field>
-          <Field label="Onde fica o botão de compra">
-            <select value={f.ctaMode} onChange={e => set('ctaMode')(e.target.value)} className={`${cls.input} h-10 w-full`}>
+          <Field label="Onde fica o botão de compra" help={template === 'vsl-video-comentarios' ? 'Neste modelo o botão é sempre o do player. Configure o botão na VTurb.' : ''}>
+            <select value={f.ctaMode} disabled={template === 'vsl-video-comentarios'} onChange={e => set('ctaMode')(e.target.value)} className={`${cls.input} h-10 w-full`}>
               <option value="A">Dentro do player da VTurb (DTC)</option>
               <option value="B">Potes na página, revelados no pitch</option>
             </select>
