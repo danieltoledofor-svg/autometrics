@@ -3,11 +3,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, CloudUpload, Copy, Download, ExternalLink, Loader2, Monitor, Save, Smartphone, Trash2, Wand2 } from 'lucide-react';
 import { folderSlug as slug, needsVsl, resolveVsl } from '@/lib/pages/funnel';
+import { removeTrackers } from '@/lib/pages/html';
 import { Funil, CopyHtml, saveFile } from './Funil';
 import { api, cls, ErrorBox, Seg, post, usd, when, KIND_LABEL, Field, Text, areaCls, Notice } from './shared';
 
-/** Prévia sem o script do Autometrics: abrir a prévia não pode virar visita. */
-const previewHtml = (html: string) => resolveVsl(html, '#').replace(/<script\b[^>]*\/am\.js[^>]*>\s*<\/script\s*>/gi, '');
+/** Prévia sem os scripts do Autometrics e da FlowTracking: abrir a prévia não pode virar visita. */
+const previewHtml = (html: string) => removeTrackers(resolveVsl(html, '#'), ['flowtracking']).replace(/<script\b[^>]*\/am\.js[^>]*>\s*<\/script\s*>/gi, '');
 
 export function Editor({ id, models, pages, hosting, onBack, onChanged, onOpen, onCreate }: { id: string; models: any[]; pages: any[]; hosting: boolean; onBack: () => void; onChanged: () => void; onOpen: (id: string) => void; onCreate: (start: { kind: 'bridge' | 'vsl'; from: string }) => void }) {
   const [page, setPage] = useState<any>(null);

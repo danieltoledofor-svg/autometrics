@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
 import { SHARED_FIELDS, fullComments, fullTranscript } from '@/lib/pages/funnel';
+import { flowScript } from '@/lib/pages/html';
 import { api, cls, ErrorBox, Seg, post, usd, Field, Text, Area, FileText, Notice } from './shared';
 import { EscolhaModelo, JanelaExemplo } from './Exemplo';
 
@@ -14,7 +15,7 @@ const EMPTY = {
   pain: '', solution: '', keywords: '', angle: '', transcript: '', comments: '', notes: '',
   ctaUrl: '', vturb: '', ctaMode: 'A', pitchTime: '', advertorialUrl: '', producerUrl: '',
   checkout2: '', checkout3: '', checkout6: '', bridgePageId: '', otoUrl: '', expert: '',
-  vslMode: 'nova', vslPageId: '', vslTemplate: '', vslName: '',
+  vslMode: 'nova', vslPageId: '', vslTemplate: '', vslName: '', flowScript: '',
 };
 
 /**
@@ -104,11 +105,12 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
     } });
     setBusy(false);
     if (!ok) { setError(body.error || 'Não foi possível pedir a página.'); return; }
-    // A ligação vale só para esta página: a próxima começa sem ela.
-    try { localStorage.setItem(DRAFT, JSON.stringify({ f: { ...f, transcript: f.transcript.slice(0, 80000), bridgePageId: '', vslPageId: '', vslName: '' }, kind, model })); } catch { /* cheio */ }
+    // A ligação e o script da FlowTracking valem só para esta página: a próxima começa sem eles.
+    try { localStorage.setItem(DRAFT, JSON.stringify({ f: { ...f, transcript: f.transcript.slice(0, 80000), bridgePageId: '', vslPageId: '', vslName: '', flowScript: '' }, kind, model })); } catch { /* cheio */ }
     onCreated(body.id);
   };
 
+  const badFlow = !!f.flowScript.trim() && !flowScript(f.flowScript);
   const noCluster = !f.pain.trim() !== !f.solution.trim();
 
   // Campos da página da VSL: os mesmos quando ela é criada sozinha ou junto com a bridge.
@@ -236,6 +238,17 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
         </>}
       </div>}
 
+      <div className={`${cls.card} p-4 grid gap-3`}>
+        <div>
+          <h2 className={cls.h2}>Rastreamento</h2>
+          <p className={cls.help}>O script do Autometrics já entra sozinho em toda página.</p>
+        </div>
+        <Field label="Script da FlowTracking (opcional)" help={pair ? 'Entra no <head> da bridge e da página da VSL.' : 'Entra no <head> da página.'}>
+          <Area rows={4} value={f.flowScript} onChange={set('flowScript')} placeholder={'<!-- Flow Tracking: ... -->\n<script src="https://flow-tracking-cdn-production..." data-track="..." ...></script>'} />
+        </Field>
+        {badFlow && <Notice tone="warn">Isto não parece o script completo da FlowTracking. Copie de &lt;script até &lt;/script&gt; e cole de novo.</Notice>}
+      </div>
+
       <div className={`${cls.card} p-4 grid gap-4`}>
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
@@ -252,7 +265,7 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
       <ErrorBox text={error} />
       {!meta?.ai && <Notice tone="warn">A chave do OpenRouter não está configurada no servidor.</Notice>}
       <div className="flex flex-wrap items-center gap-3">
-        <button onClick={run} disabled={busy || missing.length > 0 || !meta?.ai} className={`${cls.btn} ${cls.primary} h-10 px-5`}>
+        <button onClick={run} disabled={busy || badFlow || missing.length > 0 || !meta?.ai} className={`${cls.btn} ${cls.primary} h-10 px-5`}>
           {busy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />} {pair ? 'Criar bridge e VSL' : 'Criar página'}
         </button>
         <span className={cls.help}>{missing.length ? `Falta ${missing.join(', ')}.` : `A IA leva de ${pair ? '2 a 8' : '1 a 4'} minutos. Você pode sair desta parte: ${pair ? 'as páginas aparecem' : 'a página aparece'} em Minhas páginas.`}</span>

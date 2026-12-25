@@ -31,7 +31,7 @@ export const cleanDomain = (s: string) => s.trim().toLowerCase().replace(/^https
 export const pageAddress = (domain: string, folder: string) => `https://${domain}/${folder}/`;
 
 /** Campos que valem para o funil inteiro: uma página ligada herda da outra. */
-export const SHARED_FIELDS = ['lang', 'niche', 'product', 'portal', 'audience', 'pain', 'solution', 'keywords', 'angle', 'expert'] as const;
+export const SHARED_FIELDS = ['lang', 'niche', 'product', 'portal', 'audience', 'pain', 'solution', 'keywords', 'angle', 'expert', 'flowScript'] as const;
 /** Páginas antigas guardaram só o começo da transcrição e "(enviados)" nos comentários. */
 export const fullTranscript = (v?: string | null) => (v && !(v.length <= 201 && v.endsWith('…')) ? v : '');
 export const fullComments = (v?: string | null) => (v && v !== '(enviados)' ? v : '');

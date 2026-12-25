@@ -152,6 +152,23 @@ export function removeTrackers(html: string, ids: string[]): string {
   return html.replace(BLOCKS, b => (/\/am\.js/.test(b) || !list.some(t => t.re.test(b)) ? b : ''));
 }
 
+/** Script da FlowTracking colado pelo usuário: só o comentário com o nome e as tags <script>. Vazio se não for dela. */
+export function flowScript(raw?: string | null): string {
+  const parts = String(raw || '').match(/<!--(?:(?!-->)[\s\S])*flow(?:(?!-->)[\s\S])*-->|<script\b[^>]*>[\s\S]*?<\/script\s*>/gi) || [];
+  const flow = TRACKERS.find(t => t.id === 'flowtracking')!.re;
+  return parts.some(p => /^<script/i.test(p) && flow.test(p)) ? parts.join('\n') : '';
+}
+
+/** Põe o script da FlowTracking no fim do <head>, no lugar de qualquer outro dela. */
+export function injectFlow(html: string, raw?: string | null): string {
+  const code = flowScript(raw);
+  if (!code) return html;
+  const out = removeTrackers(html, ['flowtracking']);
+  if (/<\/head\s*>/i.test(out)) return out.replace(/<\/head\s*>/i, () => `${code}\n</head>`);
+  if (/<body\b[^>]*>/i.test(out)) return out.replace(/<body\b[^>]*>/i, b => `<head>\n${code}\n</head>\n${b}`);
+  return `${code}\n${out}`;
+}
+
 // ── Leitura para o formulário ────────────────────────────────────────────────
 
 const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');

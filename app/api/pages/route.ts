@@ -5,7 +5,7 @@ import { isOwner } from '@/lib/owner';
 import { askText, aiEnabled, openRouterBalance } from '@/lib/ai/openrouter';
 import {
   fetchPage, absolutize, findVturb, replaceVturb, injectAutometrics, findTrackers, removeTrackers, titleOf, setTitle,
-  findLinks, brandOf, applyReplacements, findImages, swapUrls, splitAiPage, producerDigest, hostOf, safeUrl,
+  flowScript, injectFlow, findLinks, brandOf, applyReplacements, findImages, swapUrls, splitAiPage, producerDigest, hostOf, safeUrl,
 } from '@/lib/pages/html';
 import { listSites, uploadFiles, safePath, type HostingerSite } from '@/lib/pages/hostinger';
 import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, folderSlug, pageAddress } from '@/lib/pages/funnel';
@@ -197,6 +197,7 @@ export async function POST(request: Request) {
         const lang = String(inputs.lang || 'en');
         const model = PAGE_MODELS.some(m => m.id === body.model) ? String(body.model) : PAGE_MODELS[0].id;
 
+        if (String(inputs.flowScript || '').trim() && !flowScript(inputs.flowScript)) return bad('O script da FlowTracking não parece completo. Copie de <script até </script> e cole de novo.');
         const name = String(inputs.name || t.name).slice(0, 200);
         const mode = t.kind === 'bridge' ? String(inputs.vslMode || 'link') : '';
         const tVsl = mode === 'nova' ? all.find(x => x.key === inputs.vslTemplate && x.kind === 'vsl') : null;
@@ -506,7 +507,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
     let bridge = '';
     if (inputs.bridgePageId) {
       const { data } = await db.from('pages').select('name, html').eq('id', inputs.bridgePageId).eq('user_id', uid).maybeSingle();
-      if (data?.html) bridge = `\n\n### Bridge page que leva a esta página (${data.name}) — continue o gancho e use a mesma paleta\n\`\`\`html\n${resolveVsl(data.html, '#').slice(0, 30000)}\n\`\`\``;
+      if (data?.html) bridge = `\n\n### Bridge page que leva a esta página (${data.name}) — continue o gancho e use a mesma paleta\n\`\`\`html\n${resolveVsl(removeTrackers(data.html, ['flowtracking']), '#').slice(0, 30000)}\n\`\`\``;
     }
     // VSL que já existe (para a bridge falar do mesmo assunto, com as mesmas cores).
     if (inputs.vslPageId) {
@@ -563,7 +564,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       vturbNote = '\n\nAviso: falta o código da VTurb. O lugar do player está marcado no HTML.';
     }
     if (token && !needsVsl(html)) vturbNote += '\n\nAviso: a IA não ligou os botões à página da VSL. Abra o HTML e coloque {{URL_DA_VSL}} no href dos botões, ou gere de novo.';
-    html = injectAutometrics(html, uid, appUrl());
+    html = injectAutometrics(injectFlow(html, inputs.flowScript), uid, appUrl());
     const cut = res.finish === 'length' ? '\n\nAviso: a resposta bateu no limite de tamanho e pode ter vindo cortada no fim. Confira o rodapé ou gere de novo.' : '';
     const fellBack = res.model !== model ? `\n\nA IA escolhida (${model}) falhou; a página foi escrita pela reserva (${res.model}).` : '';
     const notes = `${parts.notes}${vturbNote}${cut}${fellBack}`.trim();
