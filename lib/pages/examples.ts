@@ -8,7 +8,7 @@
 
 export interface Part { title: string; about: string; html: string; cls?: string }
 export interface Example { note?: string; variants?: { key: string; label: string }[]; parts: Part[]; theme: Theme; sticky?: boolean }
-type Theme = 'medico' | 'bemestar' | 'noticia' | 'vsl';
+type Theme = 'medico' | 'bemestar' | 'noticia' | 'vsl' | 'laranja' | 'vinho' | 'vermelho' | 'dourado' | 'oferta';
 
 const p = (title: string, about: string, html: string, cls = ''): Part => ({ title, about, html, cls });
 const cta = (text: string, cls = '') => `<span class="cta ${cls}">${text}</span>`;
@@ -60,7 +60,106 @@ const comments = `<h2>Comentários</h2>${[['Linda M.', 'Ocala, FL', 'Meu marido 
 
 const pots = (n: number, tag: string, price: string, best = false) => `<div class="pot pot${n} ${best ? 'best' : ''}">${best ? '<b class="badge">Melhor oferta</b>' : ''}<small>${tag}</small><div class="jars">${'<i></i>'.repeat(n)}</div><strong>${n} potes</strong><div class="price">$${price}<small> por pote</small></div>${cta('Comprar agora')}</div>`;
 
+const REAL = 'Depoimentos e comentários só entram se você enviar os reais; sem eles, a IA tira essa parte.';
+const head = (label = '[Editoria]') => p('Cabeçalho do portal', 'Nome do seu portal, sem menu, com o aviso de publicidade.', `<div class="mast"><strong>[Nome do portal]</strong><small>Publicidade</small></div><div class="strip"><b>${label}</b> [Data]</div>`, 'bleed');
+const byline = '<p class="by">Por equipe do [Nome do portal] · [Data]</p>';
+const qa = '<p><strong>[Portal]:</strong> O que faz essa explicação ser diferente?</p><p><strong>Dr. [Nome]:</strong> [Fala tirada da VSL: conta a causa, sem entregar a solução.]</p>';
+const quotes = ['[Nome, idade]', '[Nome, idade]'].map(n => `<p class="box">“[Relato real enviado por você]” <strong>${n}</strong></p>`).join('');
+const side = `<aside>${img('cartão 1')}<strong>Título curto que leva ao vídeo</strong>${img('cartão 2')}<strong>Outro título sobre o tema</strong></aside>`;
+const also = `<h2>Veja também</h2><div class="also">${['O hábito comum que passa despercebido', 'Cinco sinais que muita gente ignora', 'O que muda na rotina depois dos 50'].map(t => `<div>${img('tema')}<strong>${t}</strong></div>`).join('')}</div>`;
+const signs = `<div class="box signs"><strong>Você se reconhece?</strong>${list(['Entra no quarto e esquece por quê', 'Relê o mesmo parágrafo', 'Troca o nome de quem conhece', 'Perde o fio no meio da frase'])}</div>`;
+const real = (n: number) => `<div class="com"><b class="av">N</b><div><strong>[Nome]</strong><p>[Relato real enviado por você]</p></div></div>`.repeat(n);
+const bubbles = `<div class="com"><b class="av">N</b><div class="bub"><strong>[Nome]</strong><p>[Comentário real enviado por você]</p></div></div>`.repeat(3);
+const realComments = p('Comentários', 'Só os reais que você enviar no formulário.', `<h2>Comentários</h2>${bubbles}`);
+const pitch = '<p class="reveal">Escondido até o tempo do pitch</p>';
+const steps = (n: number) => `<div class="card"><small>Passo 1 de ${n}</small><div class="bar"><i style="width:${100 / n}%"></i></div><h2>Quais são os seus objetivos?</h2>${['Mais foco', 'Lembrar nomes', 'Mais energia', 'Dormir melhor'].map(t => `<div class="opt">${t}<i></i></div>`).join('')}${cta('Continuar')}<p class="small center">Pular e ver os pacotes</p></div>`;
+const offer = (title: string) => `${pitch}<h2>${title}</h2><div class="pots">${pots(2, '60 dias', '79')}${pots(6, '180 dias', '49', true)}${pots(3, '90 dias', '69')}</div>`;
+const guarantee = `${pitch}<div class="guar"><b>✓</b><div><h2>Garantia de [X] dias</h2><p>Texto curto com as condições do produtor.</p></div></div>`;
+
 export const EXAMPLES: Record<string, (variant?: string) => Example> = {
+  // ── Tirados das páginas de referência do dono ──────────────────────────────
+  'bridge-noticia-lateral': () => ({ theme: 'noticia', parts: [
+    head(),
+    p('Manchete e capa', 'Título de notícia, autoria e imagem. No computador, dois cartões na lateral.', `<div class="wside"><div><small class="kick">SAÚDE</small><h1>Pesquisa aponta por que a memória falha mesmo em quem se cuida</h1>${byline}${img('capa da matéria', 'tall')}</div>${side}</div>`, 'tight'),
+    p('Abertura', 'De 5 a 7 parágrafos bem curtos.', '<p>O estudo começou com uma pergunta simples. A resposta <strong>surpreendeu a própria equipe</strong>.</p><p>Não era a idade. Também não era falta de exercício.</p><p>Era algo que muita gente faz todos os dias, sem saber.</p>', 'tight'),
+    p('Falas de leitores', 'Até 3 citações, só com relatos reais que você enviar.', quotes, 'tight'),
+    p('Primeiro link', 'Um link de texto, não um botão.', '<p class="tlink">Veja o que a equipe encontrou</p>', 'center tight'),
+    p('Conversa com o especialista', '2 ou 3 trocas de pergunta e resposta, com foto.', `${img('a conversa')}${qa}`, 'tight'),
+    p('Chamada para o vídeo', 'Capa clicável e botão largo.', `${play('Capa clicável: leva para a VSL')}${cta('Assistir ao vídeo', 'wide')}`, 'center tight'),
+    p('Veja também', 'Cartões sobre o tema, que levam ao mesmo vídeo.', also),
+    realComments,
+    footer,
+  ], note: REAL }),
+
+  'bridge-entrevista-fotos': () => ({ theme: 'laranja', parts: [
+    head(),
+    p('Título centralizado', 'O trecho mais forte vem em cor.', `<h1>A rotina da manhã que <em class="hl">mudou a conversa</em> sobre memória depois dos 50</h1>${byline}`, 'center tight'),
+    p('Abertura', 'Frases soltas, terminando em pergunta.', '<p>Muita gente ouviu falar dessa rotina.</p><p>Alguns dizem que é simples demais.</p><p><strong>Mas o que ela tem de diferente?</strong></p><p><strong>Leia até o fim.</strong></p>', 'tight'),
+    p('Foto principal e contexto', 'Por que o portal foi atrás do assunto.', `${img('foto principal, clicável', 'tall')}<p>Nossa equipe conversou com quem estudou o tema de perto.</p>`, 'tight'),
+    p('Pergunta 1', 'Foto e, embaixo, quem pergunta.', `${img('quem pergunta')}<p><strong class="hl">[Portal]:</strong> Isso é verdade ou é boato?</p>`, 'tight'),
+    p('Resposta 1', 'Foto e, embaixo, quem responde.', `${img('quem responde')}<p><strong>Dr. [Nome]:</strong> [Fala tirada da VSL, em 3 ou 4 frases curtas.]</p>`, 'tight'),
+    p('Pergunta 2', 'O ritmo se repete de 4 a 6 vezes.', `${img('quem pergunta')}<p><strong class="hl">[Portal]:</strong> Como é essa rotina no dia a dia?</p>`, 'tight'),
+    p('Resposta 2', 'Conta uma parte e deixa o resto para o vídeo.', `${img('quem responde')}<p><strong>Dr. [Nome]:</strong> [Fala tirada da VSL. O passo a passo fica no vídeo.]</p>`, 'tight'),
+    p('Capa do vídeo e botão', 'O único botão da página.', `<p>O passo a passo completo está no vídeo.</p>${play('Capa clicável: leva para a VSL')}${cta('Clique para assistir', 'big')}`, 'center tight'),
+    realComments,
+    footer,
+  ], note: REAL }),
+
+  'bridge-investigacao': () => ({ theme: 'vinho', parts: [
+    head('REPORTAGEM ESPECIAL'),
+    p('Manchete e linha de apoio', 'Título longo, apoio em itálico e autoria.', `<h1>O sinal que milhões ignoram, e a pergunta que quase ninguém faz sobre a memória</h1><p class="sub"><em>Um pesquisador passou anos atrás da resposta. Ela estava onde ninguém procurou.</em></p>${byline}`, 'tight'),
+    p('Abertura e capa', 'Uma cena forte em letra maior.', `<p class="sub">Ele fazia tudo certo. Dormia bem, caminhava, comia direito. Mesmo assim, os nomes começaram a sumir.</p>${img('capa, com legenda', 'tall')}<p>Se isso soa familiar, <strong class="hl">talvez a culpa nunca tenha sido sua.</strong></p>`, 'tight'),
+    p('Capítulo 1: o sintoma não é a causa', 'Por que o problema sempre volta.', `<h2>“É como cuidar da fumaça e esquecer o fogo”</h2><p>As pessoas tratam o que aparece. O que está por trás continua ali.</p>${img('a rotina de quem sofre')}`, 'tight'),
+    p('Capítulo 2: a causa com nome', 'O mecanismo do problema, com imagem que explica.', `<h2>O nome do problema</h2><p>O Dr. [Nome] chama de <strong class="hl">[nome do problema na VSL]</strong>.</p>${img('ilustração da causa')}`, 'tight'),
+    p('Capítulo 3: quando virou pessoal', 'A história do especialista ou do personagem.', `<h2>A noite em que deixou de ser teoria</h2><p>[História tirada da VSL.]</p>`, 'tight'),
+    p('Você se reconhece?', 'Caixa com 4 sinais concretos e o primeiro botão.', `${signs}${cta('Ver o vídeo da investigação', 'wide')}`, 'tight'),
+    p('Capítulo 4: por que pouca gente fala disso', 'Número grande e citação, sempre com fonte.', '<h2>O que os números mostram</h2><div class="stat">1 em [X]</div><p class="center small">Número com fonte. Sem fonte, entra uma frase.</p><p class="box">“[Citação tirada da VSL]”<br><strong>Dr. [Nome]</strong></p>', 'tight'),
+    p('Capítulo 5: a pista', 'O lugar, o alimento ou o estudo que levou à solução.', `<h2>A pista estava longe do laboratório</h2>${img('o lugar ou o ingrediente')}<p>O que a equipe encontrou ali mudou o rumo da pesquisa.</p>`, 'tight'),
+    p('Capítulo 6: o que falta contar', 'Diz o que ficou só no vídeo, com capa e botão final.', `<h2>A parte que não cabe aqui</h2><p>O passo que liga tudo está na apresentação.</p>${play('Capa clicável: leva para a VSL')}${cta('Assistir à apresentação', 'wide')}`, 'tight'),
+    realComments,
+    footer,
+  ], note: `É a mais longa: até 1.500 palavras. ${REAL}` }),
+
+  'bridge-tres-relatos': () => ({ theme: 'noticia', parts: [
+    head(),
+    p('Manchete e capa', 'Parte do momento mais forte do primeiro relato.', `<div class="wside"><div><h1>Três pessoas, o mesmo sinal, e a explicação que nenhuma delas esperava</h1>${byline}${img('capa, com legenda', 'tall')}</div>${side}</div>`, 'tight'),
+    p('Abertura em frases curtas', 'Apresenta as pessoas e depois o que têm em comum.', '<p>Uma professora. Um motorista. Uma avó de cinco netos.</p><p>As três notaram o mesmo sinal. E ouviram a mesma resposta: “é da idade”.</p><p class="quote sub">“[Citação de abertura tirada da VSL]”</p>', 'tight'),
+    p('Relato 1', 'Retrato e fala em blocos curtos.', `${img('retrato da pessoa 1', 'portrait')}<p><strong>[Nome]:</strong> <em>[Relato real, em 3 ou 4 blocos curtos.]</em></p>`, 'tight'),
+    p('A explicação', 'O especialista dá nome à causa.', `<h2>O que as três histórias têm em comum</h2><p>O Dr. [Nome] viu um padrão: <strong class="hl">[nome do problema na VSL]</strong>.</p>${img('ilustração da causa')}`, 'tight'),
+    p('Você se reconhece?', 'Caixa com 4 sinais e o primeiro botão.', `${signs}${cta('Ver o vídeo curto')}`, 'tight'),
+    p('A pista', 'De onde veio a solução.', `<h2>Onde a resposta apareceu</h2>${img('o lugar ou o ingrediente')}<p>Ela começa com algo comum. A combinação está no vídeo.</p>`, 'tight'),
+    p('Relato 2', 'Mesmo formato do primeiro.', `${img('retrato da pessoa 2', 'portrait')}<p><strong>[Nome]:</strong> <em>[Relato real, em 3 ou 4 blocos curtos.]</em></p>`, 'tight'),
+    p('Capa do vídeo e botão', 'Diz o que falta contar.', `${play('Capa clicável: leva para a VSL')}${cta('Assistir agora')}`, 'center tight'),
+    p('Veja também', 'Cartões sobre o tema.', also),
+    realComments,
+    footer,
+  ], note: `Sem relatos reais, a IA troca as pessoas por situações do dia a dia. ${REAL}` }),
+
+  'bridge-historia-familia': () => ({ theme: 'vermelho', parts: [
+    head(),
+    p('Manchete', 'Termina com uma frase curta em vermelho.', `<h1>A esposa do pesquisador esquecia o caminho de casa. <em class="hl">Foi aí que ele mudou a pergunta</em></h1>${byline}${img('capa: a família', 'tall')}`, 'tight'),
+    p('A história', 'Parágrafos de uma ou duas frases.', '<p>[Nome] já tinha tentado de tudo.</p><p>Vieram <strong>os nomes trocados, as panelas no fogo, a vergonha</strong>.</p><p>Até que alguém da própria casa resolveu procurar outra explicação.</p>', 'tight'),
+    p('Quem está por trás', 'Apresenta o especialista e a ligação dos dois.', '<p>Quem encontrou a resposta foi <strong>o Dr. [Nome], marido dela</strong>.</p>', 'tight'),
+    p('Entrevista', '3 trocas com foto: a causa, a rotina e se dá para fazer em casa.', `${img('a entrevista')}${qa}${img('a entrevista')}<p><strong>[Portal]:</strong> Dá para fazer em casa?</p><p><strong>Dr. [Nome]:</strong> [Fala tirada da VSL.]</p>`, 'tight'),
+    p('Bloco do vídeo', 'Botão em cima, capa e botão embaixo.', `<p class="hl"><strong>VEJA O PASSO A PASSO NO VÍDEO</strong></p>${cta('Clique para assistir', 'wide')}${play('Capa clicável: leva para a VSL')}${cta('Ver o vídeo completo')}`, 'center tight'),
+    p('Depoimentos', 'Foto redonda, nome e texto. Só relatos reais.', real(3), 'tight'),
+    p('Veja também', 'Cartões sobre o tema.', also),
+    footer,
+  ], note: REAL }),
+
+  'bridge-receita-incompleta': () => ({ theme: 'dourado', parts: [
+    p('Cabeçalho escuro', 'Nome do portal e faixa com os termos da campanha.', '<div class="portal navy"><strong>[Nome do <span class="hl">portal]</span></strong><small>Publicidade</small></div><div class="tick pale">EM ALTA: [termo 1] · [termo 2] · [termo 3]</div>', 'bleed'),
+    p('Título e subtítulo', 'A receita tem duas versões.', `<h1>A receita da internet tem duas versões. A mais famosa pula uma etapa</h1><p class="sub">A que circula deixa de fora <strong>o ingrediente e a ordem</strong>. O vídeo mostra os dois.</p>${byline}`, 'tight'),
+    p('Vídeo logo no começo', 'Capa com play, legenda e botão.', `${play('Capa clicável: leva para a VSL')}${cta('Ver a receita completa →', 'gold')}`, 'center tight'),
+    p('Por que não funcionou', 'Primeira letra grande e frase destacada.', `<p class="drop">Muita gente testou e não sentiu nada. A explicação é direta: faltava uma etapa.</p><p class="quote sub">“[Frase tirada da VSL sobre a etapa que falta]”</p>${cta('Quero o método completo →', 'gold')}`, 'tight'),
+    p('Por que o horário importa', 'Etiqueta colorida e dois parágrafos.', `<b class="tag">POR QUE O HORÁRIO IMPORTA</b><p>O que você faz nos primeiros minutos do dia muda o resto dele.</p>${cta('Ver o horário certo →', 'gold')}`, 'tight'),
+    p('O que fica de fora', 'Caixa cinza e o que o vídeo mostra.', `<b class="tag">O QUE AS VERSÕES DA INTERNET NÃO CONTAM</b><p class="box">A quantidade, a ordem e o momento de usar.</p>${cta('Mostrar a receita →', 'gold')}`, 'tight'),
+    p('O que as pessoas dizem', 'Dois cartões, só com relatos reais.', `<div class="cards two">${['[Nome]', '[Nome]'].map(n => `<div><p><em>[Relato real enviado por você]</em></p><strong>${n}</strong></div>`).join('')}</div>`, 'tight'),
+    p('A história em 3 passos', 'Antes, descoberta e o que ver antes de tentar.', ['Anos tentando de tudo', 'O ingrediente que mudou a rotina', 'Veja antes de tentar'].map((t, i) => `<div class="step"><b>${i + 1}</b><div><strong>${t}</strong><p>Um parágrafo curto.</p></div></div>`).join(''), 'tight'),
+    p('Fechamento', 'Caixa escura e botão escuro.', `<div class="darkbox"><strong class="hl">Assista antes de tentar em casa.</strong> O vídeo mostra a quantidade, a ordem e o horário.</div>${cta('Ver a receita agora →', 'navy')}`, 'tight'),
+    footer,
+  ], note: `Um botão em cada parte, sempre com texto diferente. ${REAL}` }),
+
   'bridge-5-secoes': v => ({ variants: ANGLES, theme: theme(v), sticky: true, parts: fiveSections(), note: 'O ângulo muda o visual e o tom. Para escolher um, escreva no campo “Ângulo / gancho desejado”.' }),
   'bridge-definitivo': v => ({ variants: ANGLES, theme: theme(v), sticky: true, parts: fiveSections(), note: 'As instruções deste modelo pedem a mesma estrutura da Bridge de 5 seções. Para escolher o ângulo, escreva no campo “Ângulo / gancho desejado”.' }),
 
@@ -87,47 +186,6 @@ export const EXAMPLES: Record<string, (variant?: string) => Example> = {
     footer,
   ], note: 'A quantidade de blocos pode variar. A regra do modelo é: cada bloco de texto termina com um botão.' }),
 
-  'bridge-hook-subheadline': () => ({ theme: 'noticia', parts: [
-    p('Gancho', 'Até 15 palavras, com nome específico da VSL e as palavras da campanha.', `<h1>${HOOK}</h1>`, 'center hero'),
-    p('Subtítulo', 'Até 25 palavras. Expande o gancho e cria mistério.', `<p class="sub">${SUB}</p>`, 'center tight'),
-    p('Botão', 'Até 10 palavras, com curiosidade e sem falar em compra.', cta('Assista ao aviso do Dr. [Nome]', 'big'), 'center'),
-    footer,
-  ], note: 'É a página mais curta: cabe quase toda na primeira tela.' }),
-
-  'bridge-conscientizacao': () => ({ theme: 'bemestar', parts: [
-    p('Título na dor', 'Até 10 palavras. A pessoa se reconhece na hora.', '<h1>Se você esquece onde deixou as chaves, leia isto</h1>', 'tight'),
-    p('Acolhimento', 'Mostra que a pessoa não está sozinha.', '<p>Se isso está acontecendo com você, saiba que não está sozinho. E não é “só a idade”. Também não é culpa sua.</p>', 'tight'),
-    p('Lista de sinais', 'Perguntas em ritmo de lista, com palavras do dia a dia.', '<p>Você entra no quarto e esquece por quê? Lê o mesmo parágrafo três vezes? O nome de um amigo antigo some na hora de falar?</p>', 'tight'),
-    p('Identificação', 'Muita gente passa pelo mesmo.', '<p>Você não está imaginando. Milhões de pessoas passam por isso em silêncio. Muitas ouvem que é normal e voltam para casa sem resposta.</p>', 'tight'),
-    p('Urgência', 'O que acontece se a pessoa ignorar.', '<p>Só que esses sinais não param sozinhos. Começa com as chaves. Depois são os remédios. Depois, os rostos de quem você ama.</p>', 'tight'),
-    p('Botão', 'De 5 a 8 palavras, só no final.', cta('Descubra por que isso acontece', 'big'), 'center'),
-    footer,
-  ], note: 'Página só de texto, curta, com um único botão no final.' }),
-
-  'bridge-mecanismo-oculto': () => ({ theme: 'medico', parts: [
-    p('Título na dor', 'Até 10 palavras, com foco na perda.', '<h1>Por que pessoas saudáveis estão perdendo a memória</h1>', 'tight'),
-    p('Revelação do problema', 'Descoberta com universidade, cientista e o nome do problema.', '<p>O Dr. [Nome], da [Universidade], deu nome ao que chamou de <strong>“[nome do problema na VSL]”</strong>: o culpado por trás de casos que ninguém explicava.</p>', 'tight'),
-    p('A razão, sem detalhes', 'Diz a causa, mas não explica como funciona.', '<p>Ele começa com algo escondido em alimentos comuns, que você talvez coma todos os dias. Mas o que acontece depois disso é a parte perturbadora.</p>', 'tight'),
-    p('Consequências', 'O que acontece quando nada é feito.', '<p>Aos poucos, o rosto dos netos fica distante. Você não lembra se tomou o remédio. Quem mais te ama vira quase um estranho.</p>', 'tight'),
-    p('Quebra de crença', 'Derruba o que a pessoa acreditava e aponta para o vídeo.', '<p><strong>Não é a idade. Não é genética.</strong> A equipe mostrou quais alimentos estão envolvidos, e a pesquisa completa está no vídeo.</p>', 'tight'),
-    p('Botão', 'De 5 a 8 palavras, só no final.', cta('Assista à descoberta completa', 'big'), 'center'),
-    footer,
-  ], note: 'Mesmo tamanho da Conscientização. A diferença é o foco: aqui é a causa do problema; lá, os sinais que a pessoa sente.' }),
-
-  'bridge-storytelling': () => ({ theme: 'bemestar', parts: [
-    p('Título emocional', 'Até 12 palavras.', '<h1>O dia em que Margaret não reconheceu a própria filha</h1>', 'tight'),
-    p('Ato 1: sofrimento', 'Personagem com nome e idade, no pior momento. Cerca de 40% do texto.', `${story}<p>Ela tentou palavras cruzadas, dieta, caminhada. Começou a evitar os netos para não ver a dúvida nos olhos deles.</p>`, 'tight'),
-    p('Ato 2: revelação', 'A virada, sem contar o que foi descoberto.', turn, 'tight'),
-    p('Ato 3: esperança', 'Mostra que algo mudou e para antes do final.', hope, 'tight'),
-    p('Botão', 'Único caminho para saber o fim da história.', cta('Assista à história completa de Margaret', 'big'), 'center'),
-    footer,
-  ], note: 'Uma história corrida, de até 200 palavras, com um único botão.' }),
-
-  'bridge-lista-sintomas': () => ({ theme: 'medico', parts: [
-    p('Contador, sintomas e botão', 'Barra de progresso, 12 sintomas em 3 níveis e o botão, que muda de cor e de texto conforme a pontuação.', `<h2>Quantos destes sinais você reconhece?</h2>${quiz}`, 'alt'),
-    footer,
-  ], note: 'A página é praticamente só o teste. Marque os sintomas no exemplo para ver o botão mudar.' }),
-
   'vsl-page-creator': v => ({ theme: 'vsl', variants: [{ key: 'A', label: 'Botão no player' }, { key: 'B', label: 'Potes na página' }], parts: [
     p('Barra de atenção', 'Uma faixa fina no topo, sem menu.', '<strong>[Nome do portal]</strong> · Apresentação especial disponível hoje', 'top'),
     p('Título', 'Continua o gancho da bridge.', '<h1>O que o Dr. [Nome] descobriu sobre a memória está neste vídeo</h1><p class="sub">Assista até o fim</p>', 'dark center tight'),
@@ -139,6 +197,39 @@ export const EXAMPLES: Record<string, (variant?: string) => Example> = {
     p('Comentários', 'Sempre visíveis, sem citar o produto.', comments),
     footer,
   ], note: v === 'B' ? 'Se a pessoa tentar voltar ou sair, vai para o advertorial. Preços de exemplo.' : 'Se a pessoa tentar voltar ou sair, vai para o advertorial.' }),
+
+  'vsl-quiz-oferta-completa': () => ({ theme: 'oferta', parts: [
+    head(),
+    p('Título', 'Cara de notícia, com frase de apoio.', '<h1>Por que tanta gente depois dos 50 está mudando a primeira hora do dia</h1><p class="sub">O Dr. [Nome] explica no vídeo.</p>', 'white tight'),
+    p('Vídeo da VSL', 'Player da VTurb, com autoria embaixo.', `${play('Player da VTurb')}${byline}`, 'white tight'),
+    p('Questionário (só depois do pitch)', '5 passos, um por vez, com barra de progresso.', `${pitch}${steps(5)}`, 'alt'),
+    p('Resumo das respostas (só depois do pitch)', 'Mostra o que a pessoa marcou e leva aos pacotes.', `${pitch}<div class="card"><h2>Suas respostas</h2><p>Objetivo: mais foco · Idade: 55+ · Sinal: esquecer nomes</p>${cta('Ver os pacotes')}</div>`, 'alt center'),
+    p('Potes (só depois do pitch)', 'O de 6 potes maior, no centro.', offer('Escolha o seu pacote'), 'white center'),
+    p('Benefícios (só depois do pitch)', 'Perguntas que abrem e fecham, ao lado da foto.', `${pitch}<div class="split"><div><h2>Como ele ajuda</h2>${['[Benefício 1]', '[Benefício 2]', '[Benefício 3]', '[Benefício 4]'].map(t => `<div class="acc">${t}<b>+</b></div>`).join('')}</div>${img('foto do produto')}</div>`, 'alt'),
+    p('Garantia (só depois do pitch)', 'Selo e condições do produtor.', guarantee, 'white'),
+    p('Avaliações (só depois do pitch)', 'Só avaliações reais.', `${pitch}${real(2)}`, 'alt'),
+    p('Potes de novo (só depois do pitch)', 'Repete os três pacotes.', offer('Comece hoje'), 'white center'),
+    footer,
+  ], note: `Os comentários reais, se houver, ficam logo abaixo do vídeo. Preços de exemplo. ${REAL}` }),
+
+  'vsl-comentarios-destaque': () => ({ theme: 'vsl', parts: [
+    head(),
+    p('Título', 'Linha em itálico e frase principal em letra leve.', '<p><em>Um pesquisador explica…</em></p><h1 class="light">A rotina de 1 minuto que virou assunto entre quem passou dos 50</h1>', 'tight'),
+    p('Vídeo da VSL', 'O player ocupa quase a tela toda.', play('Player da VTurb'), 'tight widein'),
+    p('Questionário (só depois do pitch)', 'De 3 a 5 passos, com link para pular.', `${pitch}${steps(5)}`, 'alt'),
+    p('Potes (só depois do pitch)', 'Três pacotes, com o de 6 em destaque.', offer('Escolha o seu pacote'), 'center'),
+    p('Garantia (só depois do pitch)', 'Selo grande ao lado do texto.', guarantee, 'alt'),
+    p('Comentários', 'Visíveis desde o início, logo abaixo do vídeo. Só reais.', `<h2>Comentários</h2>${bubbles}`),
+    footer,
+  ], note: `Antes do pitch, os comentários ficam colados no vídeo. Sem comentários reais, entram perguntas e respostas. Preços de exemplo.` }),
+
+  'vsl-direta-potes': () => ({ theme: 'vermelho', parts: [
+    head(),
+    p('Título', 'Curto, em até 16 palavras.', '<h1>O hábito de uma ilha que chamou a atenção dos pesquisadores</h1>', 'center tight'),
+    p('Vídeo da VSL', 'Nada para ler antes do vídeo.', play('Player da VTurb'), 'tight'),
+    p('Potes (só depois do pitch)', 'Os três pacotes, com total e botão grande.', offer('Garanta o seu <span class="hl">[Produto]</span>'), 'alt center'),
+    footer,
+  ], note: 'A mais enxuta das páginas de VSL: sem comentários e sem depoimentos. Preços de exemplo.' }),
 
   'advertorial-backredirect': () => ({ theme: 'noticia', parts: [
     p('Barra do portal', 'Nome do portal, hora da atualização e faixa de notícias.', '<div class="portal"><strong>[Nome do portal]</strong><small>Atualizado há 12 minutos</small></div><div class="tick">ÚLTIMAS: descoberta sobre memória chama atenção · Especialistas comentam o caso</div>', 'bleed'),
@@ -163,6 +254,11 @@ const THEMES: Record<Theme, string> = {
   bemestar: '--c:#c2552d;--bg:#fffdf9;--alt:#f8efe4;--ink:#33261f;--mut:#7b685d;--f:Georgia,serif;--h:Georgia,serif',
   noticia: '--c:#b3121d;--bg:#fff;--alt:#f3f3f3;--ink:#151515;--mut:#606060;--f:Arial,Helvetica,sans-serif;--h:Georgia,"Times New Roman",serif',
   vsl: '--c:#e07a12;--bg:#fff;--alt:#f6f6f6;--ink:#1a1a1a;--mut:#5f5f5f;--f:Arial,Helvetica,sans-serif;--h:Arial,Helvetica,sans-serif',
+  laranja: '--c:#d9541e;--bg:#fff;--alt:#faf5f1;--ink:#262626;--mut:#666;--f:Georgia,serif;--h:Georgia,serif',
+  vinho: '--c:#b01c38;--bg:#fff;--alt:#fbf1f3;--ink:#1c1c1c;--mut:#666;--f:Georgia,serif;--h:Georgia,serif',
+  vermelho: '--c:#b80d0d;--bg:#fff;--alt:#f5f5f5;--ink:#1b1b1b;--mut:#626262;--f:Arial,Helvetica,sans-serif;--h:Georgia,"Times New Roman",serif',
+  dourado: '--c:#e8a020;--bg:#fff;--alt:#f4f5f7;--ink:#1a2940;--mut:#5b6472;--f:Arial,Helvetica,sans-serif;--h:"Arial Black",Arial,sans-serif',
+  oferta: '--c:#96702f;--bg:#fff;--alt:#f4f0e6;--ink:#14264a;--mut:#5c6374;--f:Arial,Helvetica,sans-serif;--h:Georgia,serif',
 };
 
 const CSS = `*{box-sizing:border-box}[hidden]{display:none!important}html{scroll-behavior:smooth}body{margin:0;overflow-x:hidden;background:var(--bg);color:var(--ink);font:18px/1.65 var(--f)}
@@ -190,7 +286,14 @@ h1{font:700 40px/1.2 var(--h);margin:0 0 14px}h2{font:700 28px/1.25 var(--h);mar
 .bleed{padding:0}.bleed>.in{max-width:none}.portal{background:#151515;color:#fff;display:flex;justify-content:space-between;align-items:center;padding:14px 24px}.tick{background:var(--c);color:#fff;font-size:14px;font-weight:700;padding:7px 24px;white-space:nowrap;overflow:hidden}.labels .bleed .portal{margin-top:0}
 .quote{border-left:4px solid var(--c);padding-left:16px}.by{font-size:14px;color:var(--mut);border-bottom:1px solid #ddd;padding-bottom:12px}.warn{background:#fff3cd;border:2px solid #dca21a;color:#6b4e00;border-radius:8px;padding:18px;text-align:center;font-weight:700}
 .sticky{display:none}html:has(.mini){overflow:hidden}
-@media(max-width:767px){body{font-size:17px}h1{font-size:29px}h2{font-size:24px}.sub{font-size:18px}section{padding:34px 18px}.cards,.split,.pots{grid-template-columns:1fr}.split.rev .img{order:0}.split .cta{margin-left:auto}.pot6{order:1}.pot3{order:2}.pot2{order:3}.pots{gap:24px}.cta.big{font-size:20px;padding:18px 24px}.img{height:200px}.img.tall{height:220px}.portal{padding:12px 16px;font-size:15px}
+.mast{display:flex;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:1px solid #ddd;font-size:22px}.mast small{font-size:13px;color:var(--mut)}.strip{padding:9px 24px;font-size:13px;background:var(--alt)}.strip b{background:var(--c);color:#fff;padding:3px 9px;margin-right:8px}
+.hl{color:var(--c)}.kick{color:var(--c);font-weight:700}.tlink{color:#1a56c4;font-weight:700;text-decoration:underline}.wide{width:100%}.box{border-left:4px solid var(--c);background:var(--alt);padding:16px 18px}.signs{margin-bottom:16px}.signs ul{margin:8px 0 0}.stat{font:700 56px/1.2 var(--h);color:var(--c);text-align:center}
+.wside aside{display:none}.wside aside .img{height:110px;margin:0 0 6px;font-size:12px}.wside aside strong{display:block;font-size:14px;line-height:1.35;margin-bottom:18px}.also{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.also .img{height:130px;margin-bottom:8px}.also strong{font-size:16px;line-height:1.35;display:block}
+.img.portrait{height:420px;max-width:360px;margin:0 auto 20px}.bub{background:#f0f2f5;border-radius:14px;padding:12px 16px;flex:1}.cards.two{grid-template-columns:1fr 1fr}
+.navy{background:#1a2940}.pale{background:#f4f5f7;color:#4a5260}.cta.gold{color:#1a2940;box-shadow:0 5px 0 #1a2940}.cta.navy{background:#1a2940;box-shadow:0 5px 0 var(--c)}.drop+*{clear:both}.drop::first-letter{float:left;font:700 58px/.85 var(--h);margin:5px 9px 0 0}.tag{display:inline-block;background:var(--c);color:#1a2940;font-size:13px;padding:4px 10px;margin-bottom:12px}.step{display:flex;gap:14px}.step>b{width:32px;height:32px;border-radius:50%;background:var(--c);display:grid;place-items:center;flex:none}.darkbox{background:#1a2940;color:#fff;border-left:6px solid var(--c);border-radius:4px;padding:20px 24px}
+.card{background:#fff;border:1px solid #ddd3bd;border-radius:18px;padding:26px;max-width:480px;margin:0 auto;box-shadow:0 8px 24px rgba(0,0,0,.07)}.opt{display:flex;justify-content:space-between;align-items:center;border:1px solid #ddd;border-radius:10px;padding:12px 16px;margin-bottom:10px}.opt i{width:18px;height:18px;border:1px solid #888;border-radius:50%}.card .bar i{display:block}.acc{display:flex;justify-content:space-between;border:1px solid var(--ink);border-radius:6px;padding:12px 14px;margin-bottom:10px;font-weight:700}.light{font-weight:400}section.widein>.in{max-width:940px}
+@media(min-width:960px){.wside{display:grid;grid-template-columns:1fr 170px;gap:28px}.wside aside{display:block;padding-top:130px}section:has(.wside)>.in{max-width:940px}}
+@media(max-width:767px){body{font-size:17px}.also,.cards.two{grid-template-columns:1fr 1fr}.cards.two{grid-template-columns:1fr}.stat{font-size:46px}.mast,.strip{padding-left:18px;padding-right:18px}h1{font-size:29px}h2{font-size:24px}.sub{font-size:18px}section{padding:34px 18px}.cards,.split,.pots{grid-template-columns:1fr}.split.rev .img{order:0}.split .cta{margin-left:auto}.pot6{order:1}.pot3{order:2}.pot2{order:3}.pots{gap:24px}.cta.big{font-size:20px;padding:18px 24px}.img{height:200px}.img.tall{height:220px}.portal{padding:12px 16px;font-size:15px}
 .sticky.show{display:block;position:fixed;bottom:0;left:0;right:0;z-index:9;background:#fff;padding:10px 14px;border-top:1px solid #ccc}.sticky .cta{width:100%;margin:0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}`;
 

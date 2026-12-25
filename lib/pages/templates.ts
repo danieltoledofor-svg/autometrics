@@ -23,24 +23,34 @@ export interface Template {
 
 const seed = (name: string) => SEED_TEXT[name] || '';
 
+/** Modelos tirados das páginas de referência do dono: só a estrutura, mais as regras comuns. */
+const bridgeRef = (name: string) => [seed(name), seed('regras-paginas-referencia'), seed('regras-bridge-referencia')].join('\n\n---\n\n');
+/** Scripts de reveal, retenção e UTM: os mesmos da vsl-page-creator, para não ter duas cópias. */
+const vslScripts = seed('vsl-page-creator').match(/#### 4\.3 [\s\S]*?(?=#### 4\.5 )/)?.[0] || '';
+const vslRef = (name: string) => [seed(name), seed('regras-paginas-referencia'), seed('regras-vsl-referencia'), `# SCRIPTS\n\n${vslScripts}`].join('\n\n---\n\n');
+
 export const BUILT_IN: Template[] = [
   { key: 'skill-master-copywriter', kind: 'skill', name: 'Master Copywriter (cluster semântico + ganchos)', description: 'Entra em toda página criada: cluster dor + solução, ganchos, Hook → Story → Offer e compliance.', builtIn: true, instructions: seed('skill-master-copywriter') },
   { key: 'skill-auditoria-copy', kind: 'skill', name: 'Auditoria de copy (escorregador invisível)', description: 'Usada no botão "Auditar copy" de uma página pronta.', builtIn: true, instructions: seed('skill-auditoria-copy') },
 
+  { key: 'bridge-noticia-lateral', kind: 'bridge', name: 'Notícia com coluna lateral', description: 'Matéria de portal: manchete, abertura curta, conversa com o especialista, capa do vídeo e grade "Veja também".', builtIn: true, instructions: bridgeRef('bridge-noticia-lateral') },
+  { key: 'bridge-entrevista-fotos', kind: 'bridge', name: 'Entrevista foto a foto', description: 'Foto e fala se alternam do começo ao fim, com um botão só, no final.', builtIn: true, instructions: bridgeRef('bridge-entrevista-fotos') },
+  { key: 'bridge-investigacao', kind: 'bridge', name: 'Reportagem investigativa', description: 'A mais longa: reportagem em capítulos, com números grandes, caixa de sinais e dois botões.', builtIn: true, instructions: bridgeRef('bridge-investigacao') },
+  { key: 'bridge-tres-relatos', kind: 'bridge', name: 'Relatos que se encontram', description: 'Pessoas com o mesmo problema, ligadas pela mesma explicação do especialista.', builtIn: true, instructions: bridgeRef('bridge-tres-relatos') },
+  { key: 'bridge-historia-familia', kind: 'bridge', name: 'História de família + entrevista', description: 'Começa com a história de alguém próximo e passa para a conversa com o especialista.', builtIn: true, instructions: bridgeRef('bridge-historia-familia') },
+  { key: 'bridge-receita-incompleta', kind: 'bridge', name: 'A receita incompleta', description: 'Para quem já viu a receita na internet: vídeo no começo, etapa que falta e um botão em cada parte.', builtIn: true, instructions: bridgeRef('bridge-receita-incompleta') },
   { key: 'bridge-5-secoes', kind: 'bridge', name: 'Bridge de 5 seções', description: 'Hook, diagnóstico interativo, conscientização, causa raiz e storytelling interrompido, com CTA fixo no celular.', builtIn: true, instructions: seed('bridge-5-secoes') },
   { key: 'bridge-definitivo', kind: 'bridge', name: 'Gerador definitivo de bridge', description: 'Uma bridge de altíssima conversão escolhendo o ângulo (físico, emocional ou social).', builtIn: true, instructions: seed('bridge-definitivo') },
   { key: 'bridge-gerador', kind: 'bridge', name: 'Bridge clássica (11 seções)', description: 'Header de portal, headline, história, agitação, descoberta, CTA, prova social, cliffhanger e rodapé legal.', builtIn: true, instructions: seed('bridge-gerador') },
   { key: 'bridge-modelo-pagina', kind: 'bridge', name: 'Bridge de persuasão invisível', description: 'Dor e curiosidade sem revelar a solução: a página só empurra para o vídeo.', builtIn: true, instructions: seed('bridge-modelo-pagina') },
-  { key: 'bridge-hook-subheadline', kind: 'bridge', name: 'Hook + Subheadline + CTA', description: 'Página curta de topo com o gancho casado às palavras-chave e ao início da VSL.', builtIn: true, instructions: seed('bridge-hook-subheadline') },
-  { key: 'bridge-conscientizacao', kind: 'bridge', name: 'Conscientização do problema + CTA', description: 'Identificação intensa e urgência sem falar da solução.', builtIn: true, instructions: seed('bridge-conscientizacao') },
-  { key: 'bridge-mecanismo-oculto', kind: 'bridge', name: 'Mecanismo oculto + CTA', description: 'Revela a razão do problema sem explicar: curiosidade e dor.', builtIn: true, instructions: seed('bridge-mecanismo-oculto') },
-  { key: 'bridge-storytelling', kind: 'bridge', name: 'Storytelling (3 atos) + CTA', description: 'Sofrimento → revelação → esperança, parando antes do final.', builtIn: true, instructions: seed('bridge-storytelling') },
-  { key: 'bridge-lista-sintomas', kind: 'bridge', name: 'Lista de sintomas interativa', description: 'O visitante marca os sintomas e o CTA fica mais urgente a cada marcação.', builtIn: true, instructions: seed('bridge-lista-sintomas') },
 
   {
     key: 'vsl-page-creator', kind: 'vsl', name: 'Página da VSL (DTC ou potes na página)', description: 'Player em destaque, comentários, oferta revelada no pitch, back-redirect e exit-intent para o advertorial.', builtIn: true,
     instructions: `${seed('vsl-page-creator')}\n\n---\n\n# REFERÊNCIA: design-system.md\n\n${seed('vsl-design-system')}\n\n---\n\n# REFERÊNCIA: nicho-avatars.md\n\n${seed('vsl-nicho-avatars')}`,
   },
+  { key: 'vsl-quiz-oferta-completa', kind: 'vsl', name: 'Questionário + oferta completa', description: 'Vídeo com cara de notícia. No pitch, abre questionário, potes, benefícios, garantia e avaliações.', builtIn: true, instructions: vslRef('vsl-quiz-oferta-completa') },
+  { key: 'vsl-comentarios-destaque', kind: 'vsl', name: 'Vídeo grande + conversa', description: 'Vídeo largo com os comentários logo embaixo. No pitch, entram questionário e potes.', builtIn: true, instructions: vslRef('vsl-comentarios-destaque') },
+  { key: 'vsl-direta-potes', kind: 'vsl', name: 'Direta com potes', description: 'A mais enxuta: título, vídeo e, no pitch, os três pacotes.', builtIn: true, instructions: vslRef('vsl-direta-potes') },
   { key: 'advertorial-backredirect', kind: 'advertorial', name: 'Advertorial do back-redirect', description: 'Artigo jornalístico que reaquece quem saiu da VSL e leva para a OTO, com back-redirect próprio.', builtIn: true, instructions: seed('advertorial-backredirect') },
 ];
 

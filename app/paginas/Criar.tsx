@@ -46,6 +46,12 @@ export function Criar({ meta, onCreated }: { meta: any; onCreated: (id: string) 
   const bridges = (meta?.pages || []).filter((p: any) => p.kind === 'bridge' && p.status !== 'erro');
   const set = (k: keyof typeof EMPTY) => (v: string) => setF(cur => ({ ...cur, [k]: v }));
 
+  // Os modelos de VSL com oferta na página precisam dos campos dos potes (modo B).
+  const pick = (key: string) => {
+    setTemplate(key);
+    if (['vsl-quiz-oferta-completa', 'vsl-comentarios-destaque', 'vsl-direta-potes'].includes(key)) set('ctaMode')('B');
+  };
+
   // Custo estimado: prompt (modelo + skills + formulário) e ~12 mil tokens de página.
   const m = meta?.models?.find((x: any) => x.id === model);
   const promptTokens = Math.round(((chosen?.size || 15000) + 9000 + f.transcript.length + f.comments.length) / 3.6);
@@ -78,7 +84,7 @@ export function Criar({ meta, onCreated }: { meta: any; onCreated: (id: string) 
         </div>
         <div className="grid gap-1.5 min-w-0">
           <span className={cls.label}>Modelo de estrutura</span>
-          <EscolhaModelo options={options} value={template} onPick={setTemplate} onView={setViewing} variant={kind === 'vsl' ? f.ctaMode : undefined} />
+          <EscolhaModelo options={options} value={template} onPick={pick} onView={setViewing} variant={kind === 'vsl' ? f.ctaMode : undefined} />
           {chosen && <p className={cls.help}><strong className="font-medium text-ink">{chosen.name}:</strong> {chosen.description}</p>}
         </div>
         <div className="grid sm:grid-cols-2 gap-4">
@@ -94,7 +100,7 @@ export function Criar({ meta, onCreated }: { meta: any; onCreated: (id: string) 
 
       {viewing && (
         <JanelaExemplo key={viewing.key} t={viewing} initial={viewing.kind === 'vsl' ? f.ctaMode : undefined} onClose={() => setViewing(null)}
-          onUse={v => { setTemplate(viewing.key); if (viewing.key === 'vsl-page-creator' && v) set('ctaMode')(v); setViewing(null); }} />
+          onUse={v => { pick(viewing.key); if (viewing.key === 'vsl-page-creator' && v) set('ctaMode')(v); setViewing(null); }} />
       )}
 
       <div className={`${cls.card} p-4 grid sm:grid-cols-2 gap-4`}>
