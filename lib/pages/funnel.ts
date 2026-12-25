@@ -28,10 +28,25 @@ export const resolveVsl = (html: string, address: string) => html.split(VSL_TOKE
 /** Mesma limpeza na tela e no servidor: o endereço mostrado tem de ser o publicado. */
 export const folderSlug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 export const cleanDomain = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+/** Nome do domínio sem a terminação, com as maiúsculas de quem digitou: WholeSlimKitchen.sbs → WholeSlimKitchen. */
+export function domainName(raw: string): string {
+  const parts = raw.trim().replace(/^https?:\/\//i, '').replace(/[/?#].*$/, '').replace(/^www\./i, '').split('.').filter(Boolean);
+  if (parts.length < 2) return '';
+  const composed = parts.length > 2 && parts[parts.length - 1].length === 2 && /^(com|co|net|org)$/i.test(parts[parts.length - 2]);
+  return parts[parts.length - (composed ? 3 : 2)];
+}
+/** Link padrão dos botões: a pasta /vsl/ do domínio. */
+export const defaultVslLink = (raw: string) => (domainName(raw) ? `https://${cleanDomain(raw)}/vsl/` : '');
+/** Pasta que o link dos botões aponta (só quando é uma pasta simples: /vsl/). */
+export function folderFromLink(link?: string | null): string {
+  try { const p = new URL(link || '').pathname.split('/').filter(Boolean); return p.length === 1 && !p[0].includes('.') ? folderSlug(p[0]) : ''; } catch { return ''; }
+}
+export const linkDomain = (link?: string | null) => { try { return new URL(link || '').hostname; } catch { return ''; } };
+export const sameDomain = (a: string, b: string) => cleanDomain(a).replace(/^www\./, '') === cleanDomain(b).replace(/^www\./, '');
 export const pageAddress = (domain: string, folder: string) => `https://${domain}/${folder}/`;
 
 /** Campos que valem para o funil inteiro: uma página ligada herda da outra. */
-export const SHARED_FIELDS = ['lang', 'niche', 'product', 'portal', 'audience', 'pain', 'solution', 'keywords', 'angle', 'expert', 'flowScript'] as const;
+export const SHARED_FIELDS = ['lang', 'domain', 'niche', 'product', 'portal', 'audience', 'pain', 'solution', 'keywords', 'angle', 'expert', 'flowScript'] as const;
 /** Páginas antigas guardaram só o começo da transcrição e "(enviados)" nos comentários. */
 export const fullTranscript = (v?: string | null) => (v && !(v.length <= 201 && v.endsWith('…')) ? v : '');
 export const fullComments = (v?: string | null) => (v && v !== '(enviados)' ? v : '');

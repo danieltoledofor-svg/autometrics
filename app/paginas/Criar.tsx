@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
-import { SHARED_FIELDS, fullComments, fullTranscript } from '@/lib/pages/funnel';
+import { SHARED_FIELDS, defaultVslLink, domainName, fullComments, fullTranscript } from '@/lib/pages/funnel';
 import { flowScript } from '@/lib/pages/html';
 import { api, cls, ErrorBox, Seg, post, usd, Field, Text, Area, FileText, Notice } from './shared';
 import { EscolhaModelo, JanelaExemplo } from './Exemplo';
@@ -11,7 +11,7 @@ type Kind = 'bridge' | 'vsl' | 'advertorial';
 const DRAFT = 'autometrics_paginas_rascunho';
 
 const EMPTY = {
-  name: '', lang: 'en', niche: '', product: '', portal: '', audience: 'Estados Unidos, 45+',
+  name: '', lang: 'en', niche: '', product: '', domain: '', portal: '', audience: 'Estados Unidos, 45+',
   pain: '', solution: '', keywords: '', angle: '', transcript: '', comments: '', notes: '',
   ctaUrl: '', vturb: '', ctaMode: 'A', pitchTime: '', advertorialUrl: '', producerUrl: '',
   checkout2: '', checkout3: '', checkout6: '', bridgePageId: '', otoUrl: '', expert: '',
@@ -32,7 +32,10 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
   const [viewing, setViewing] = useState<any>(null);
   const [inherited, setInherited] = useState('');
 
+  const opened = useRef(false);
   useEffect(() => {
+    if (opened.current) return;   // uma vez só: reler por cima apagaria o que já foi digitado
+    opened.current = true;
     try {
       const s = JSON.parse(localStorage.getItem(DRAFT) || '{}');
       if (s.f) setF({ ...EMPTY, ...s.f });
@@ -58,6 +61,13 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
   const ctaMode = playerOnly ? 'A' : f.ctaMode;
   const set = (k: keyof typeof EMPTY) => (v: string) => setF(cur => ({ ...cur, [k]: v }));
 
+  // O domínio preenche a logo e o link dos botões, sem mexer no que foi digitado à mão.
+  const setDomain = (v: string) => setF(cur => ({
+    ...cur, domain: v,
+    portal: !cur.portal || cur.portal === domainName(cur.domain) ? domainName(v) : cur.portal,
+    ctaUrl: !cur.ctaUrl || cur.ctaUrl === defaultVslLink(cur.domain) ? defaultVslLink(v) : cur.ctaUrl,
+  }));
+
   /** Página ligada: o que já foi informado nela preenche este formulário. */
   async function inherit(id: string, to: 'bridge' | 'vsl') {
     setInherited('');
@@ -72,6 +82,7 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
     const patch: any = Object.fromEntries(SHARED_FIELDS.map(k => [k, inputs[k] || EMPTY[k]]));
     if (transcript) patch.transcript = transcript;
     patch.comments = fullComments(inputs.comments);
+    if (to === 'bridge') patch.ctaUrl = body.page.published_url || defaultVslLink(patch.domain);
     setF(cur => ({ ...cur, ...patch, ...link }));
     setInherited(`Dados preenchidos a partir de "${name}".${transcript ? '' : ' A transcrição não estava guardada nela: confira o campo da transcrição.'}`);
   }
@@ -90,7 +101,8 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
   const missing = [
     !template && 'o modelo',
     !f.niche.trim() && 'o nicho',
-    kind === 'bridge' && f.vslMode === 'link' && !f.ctaUrl.trim() && 'o link da VSL (botão)',
+    !f.portal.trim() && 'o nome da logo',
+    kind === 'bridge' && !f.ctaUrl.trim() && 'o link dos botões',
     kind === 'bridge' && f.vslMode === 'existente' && !vsls.some((p: any) => p.id === f.vslPageId) && 'escolher a página da VSL',
     pair && !vslKey && 'o modelo da VSL',
     (kind === 'vsl' || pair) && !f.vturb.trim() && 'o código da VTurb',
@@ -198,10 +210,17 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
               </select>
             </Field>
           )}
-          {f.vslMode === 'link' && <Field label="Link do botão: página da VSL *"><Text value={f.ctaUrl} onChange={set('ctaUrl')} placeholder="https://seudominio.com/vsl/" /></Field>}
+          {f.vslMode === 'link' && <p className={cls.help}>Os botões abrem o endereço que você colocar em <strong>Link dos botões</strong>, logo abaixo.</p>}
           {inherited && f.vslMode === 'existente' && <Notice>{inherited}</Notice>}
         </div>
       )}
+
+      <div className={`${cls.card} p-4 grid sm:grid-cols-2 gap-4`}>
+        <h2 className={`${cls.h2} sm:col-span-2`}>{kind === 'bridge' ? 'Domínio, logo e link dos botões' : 'Domínio e logo'}</h2>
+        <Field label="Domínio" help={kind === 'bridge' ? 'Preenche a logo e o link dos botões. Você pode mudar os dois.' : 'Preenche o nome da logo. Você pode mudar.'}><Text value={f.domain} onChange={setDomain} placeholder="Ex.: WholeSlimKitchen.com" /></Field>
+        <Field label="Nome da logo *" help={pair ? 'Aparece no topo da bridge e da VSL, escrito exatamente assim.' : 'Aparece no topo da página, escrito exatamente assim.'}><Text value={f.portal} onChange={set('portal')} placeholder="Ex.: WholeSlimKitchen" /></Field>
+        {kind === 'bridge' && <Field label="Link dos botões *" wide help="É o endereço da página da VSL. Todos os botões da bridge abrem este link."><Text value={f.ctaUrl} onChange={set('ctaUrl')} placeholder="https://seudominio.com/vsl/" /></Field>}
+      </div>
 
       <div className={`${cls.card} p-4 grid sm:grid-cols-2 gap-4`}>
         <h2 className={`${cls.h2} sm:col-span-2`}>Produto e público</h2>
@@ -213,7 +232,6 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
         </Field>
         <Field label="Nicho / condição *"><Text value={f.niche} onChange={set('niche')} placeholder="Ex.: neuropatia nos pés" /></Field>
         <Field label="Produto"><Text value={f.product} onChange={set('product')} placeholder="Ex.: Nerve Fresh" /></Field>
-        <Field label="Nome do portal / site" help="Em branco, a IA sugere um nome de portal do nicho."><Text value={f.portal} onChange={set('portal')} placeholder="Ex.: Daily Health Insider" /></Field>
         <Field label="País / público"><Text value={f.audience} onChange={set('audience')} /></Field>
       </div>
 

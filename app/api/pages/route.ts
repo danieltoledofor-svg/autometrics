@@ -8,7 +8,7 @@ import {
   flowScript, injectFlow, findLinks, brandOf, applyReplacements, findImages, swapUrls, splitAiPage, producerDigest, hostOf, safeUrl,
 } from '@/lib/pages/html';
 import { listSites, uploadFiles, safePath, type HostingerSite } from '@/lib/pages/hostinger';
-import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, folderSlug, pageAddress } from '@/lib/pages/funnel';
+import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, folderSlug, pageAddress, folderFromLink } from '@/lib/pages/funnel';
 import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, AUDIT_FORMAT, type Template } from '@/lib/pages/templates';
 
 export const dynamic = 'force-dynamic';
@@ -199,6 +199,7 @@ export async function POST(request: Request) {
 
         if (String(inputs.flowScript || '').trim() && !flowScript(inputs.flowScript)) return bad('O script da FlowTracking não parece completo. Copie de <script até </script> e cole de novo.');
         const name = String(inputs.name || t.name).slice(0, 200);
+        if (t.kind === 'bridge' && String(inputs.ctaUrl || '').trim()) inputs.ctaUrl = safeUrl(String(inputs.ctaUrl));
         const mode = t.kind === 'bridge' ? String(inputs.vslMode || 'link') : '';
         const tVsl = mode === 'nova' ? all.find(x => x.key === inputs.vslTemplate && x.kind === 'vsl') : null;
         if (mode === 'nova' && !tVsl) return bad('Escolha o modelo da página da VSL.');
@@ -229,9 +230,9 @@ export async function POST(request: Request) {
 
         // Bridge e VSL no mesmo pedido: a bridge sai primeiro, e a VSL é escrita lendo a bridge pronta.
         if (tVsl) {
-          const vslData = { ...vslInputs(inputs), name: String(inputs.vslName || '').trim() || `${name} · VSL` };
+          const vslData = { ...vslInputs(inputs), name: String(inputs.vslName || '').trim() || `${name} · VSL`, vslFolder: folderFromLink(inputs.ctaUrl) };
           const vslId = await insert(row(tVsl, vslData.name, vslData, 'Na fila: a IA escreve esta página assim que a bridge ficar pronta.'));
-          const bridgeData = { ...bridgeInputs(inputs), ctaUrl: '', vslPageId: vslId };
+          const bridgeData = { ...bridgeInputs(inputs), vslPageId: vslId };
           let id: string;
           try { id = await insert(row(t, name, bridgeData, `Escrevendo com ${model}…`)); }
           catch (e) { await db.from('pages').delete().eq('id', vslId); throw e; }
@@ -245,7 +246,7 @@ export async function POST(request: Request) {
           return NextResponse.json({ id, vslId, status: 'gerando' });
         }
 
-        const data = t.kind === 'bridge' ? { ...bridgeInputs(inputs), ...(mode === 'existente' ? { ctaUrl: '', vslPageId: inputs.vslPageId } : { vslPageId: '' }) }
+        const data = t.kind === 'bridge' ? { ...bridgeInputs(inputs), ...(mode === 'existente' ? { vslPageId: inputs.vslPageId } : { vslPageId: '' }) }
           : t.kind === 'vsl' ? vslInputs(inputs) : inputs;
         const id = await insert(row(t, name, data, `Escrevendo com ${model}…`));
         // A IA leva alguns minutos: escreve em segundo plano e a tela acompanha pelo status.
@@ -424,9 +425,10 @@ async function bridgesOf(db: any, uid: string, vslId: string): Promise<any[]> {
 
 /** Liga a bridge à VSL: o endereço fixo do botão vira a marca. Sem achar o botão, devolve os links para o usuário escolher. */
 async function linkPages(db: any, uid: string, bridgeId: string, vslId: string, from = ''): Promise<{ ok: true } | { links: { url: string; text: string; count: number }[] }> {
-  const { data } = await db.from('pages').select('id, html, status, inputs').eq('user_id', uid).in('id', [bridgeId, vslId]);
+  const { data } = await db.from('pages').select('id, html, status, inputs, published_url').eq('user_id', uid).in('id', [bridgeId, vslId]);
   const bridge = data?.find((p: any) => p.id === bridgeId);
   if (!bridge || bridgeId === vslId || !data.some((p: any) => p.id === vslId)) throw new Error('Página não encontrada.');
+  const vsl = data.find((p: any) => p.id === vslId);
   if (bridge.status !== 'pronta') throw new Error('Espere a bridge ficar pronta para ligar a página da VSL.');
   let html = bridge.html;
   if (!needsVsl(html)) {
@@ -434,7 +436,10 @@ async function linkPages(db: any, uid: string, bridgeId: string, vslId: string, 
     if (!r.count) return { links: findLinks(html) };
     html = r.html;
   }
-  const { error } = await db.from('pages').update({ html, inputs: { ...(bridge.inputs || {}), vslPageId: vslId, ctaUrl: '' }, updated_at: new Date().toISOString() }).eq('id', bridgeId);
+  // O link informado continua valendo, a não ser que a VSL já tenha endereço ou a bridge apontasse para outra VSL.
+  const swapped = bridge.inputs?.vslPageId && bridge.inputs.vslPageId !== vslId;
+  const ctaUrl = vsl.published_url || swapped ? '' : from || bridge.inputs?.ctaUrl || '';
+  const { error } = await db.from('pages').update({ html, inputs: { ...(bridge.inputs || {}), vslPageId: vslId, ctaUrl }, updated_at: new Date().toISOString() }).eq('id', bridgeId);
   if (error) throw new Error(error.message);
   return { ok: true };
 }
@@ -442,10 +447,11 @@ async function linkPages(db: any, uid: string, bridgeId: string, vslId: string, 
 /** A VSL ganhou endereço pelo Autometrics: ele passa a valer nas bridges ligadas. Devolve as que estão no ar com o endereço antigo. */
 async function vslMoved(db: any, uid: string, vsl: any, url: string, except = ''): Promise<string[]> {
   const stale: string[] = [];
+  const bare = (u?: string) => String(u || '').replace(/\/+$/, '');
   for (const b of await bridgesOf(db, uid, vsl.id)) {
     const before = b.inputs.ctaUrl || vsl.published_url;
     if (b.inputs.ctaUrl) await db.from('pages').update({ inputs: { ...b.inputs, ctaUrl: '' } }).eq('id', b.id);
-    if (b.id !== except && b.published_url && before !== url) stale.push(b.name);
+    if (b.id !== except && b.published_url && bare(before) !== bare(url)) stale.push(b.name);
   }
   return stale;
 }
@@ -454,7 +460,11 @@ async function vslMoved(db: any, uid: string, vsl: any, url: string, except = ''
 async function takenBy(db: any, uid: string, domain: string, folder: string, ids: string[]): Promise<string> {
   const { data } = await db.from('pages').select('id, name').eq('user_id', uid).eq('domain', domain).eq('folder', folder);
   const other = (data || []).find((p: any) => !ids.includes(p.id));
-  return other ? `A página "${other.name}" já está publicada em ${domain}/${folder}/. Publicar esta no lugar dela?` : '';
+  if (other) return `A página "${other.name}" já está publicada em ${domain}/${folder}/. Publicar esta no lugar dela?`;
+  if (data?.length) return '';
+  // Pode haver uma página subida por fora do Autometrics nessa pasta (comum em /vsl/).
+  const live = await fetch(pageAddress(domain, folder), { headers: { 'User-Agent': 'Mozilla/5.0 Autometrics' }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  return live?.ok ? `Já existe uma página no ar em ${domain}/${folder}/ que não foi publicada pelo Autometrics. Substituir por esta?` : '';
 }
 
 /** Sobe uma página (e as imagens dela) para a pasta do domínio e guarda o endereço. */
@@ -518,7 +528,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
         bridge = `\n\n### Página da VSL que esta bridge abre (${data.name}) — prepare o leitor para ela: mesmo mecanismo, mesma promessa e mesma paleta, sem repetir o título nem entregar a resposta do vídeo\nTexto: ${text}\n\nCSS:\n${css}`;
       }
     }
-    const token = t.kind === 'bridge' && !String(inputs.ctaUrl || '').trim() && !!inputs.vslPageId;
+    const token = t.kind === 'bridge' && !!inputs.vslPageId;
 
     const field = (label: string, v: any) => (v && String(v).trim() ? `- ${label}: ${String(v).trim()}` : '');
     const user = [
@@ -527,7 +537,8 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       '### Dados do formulário',
       field('Nicho / condição', inputs.niche),
       field('Produto', inputs.product),
-      field('Nome do portal / site', inputs.portal),
+      field('Nome da logo (nome do site: escreva exatamente assim no cabeçalho, no rodapé e onde citar o site)', inputs.portal),
+      field('Domínio do site (só referência; não invente links com ele)', inputs.domain),
       field('País / público', inputs.audience),
       field('Cluster semântico — DOR (sintoma, medo)', inputs.pain),
       field('Cluster semântico — LINHA DE SOLUÇÃO (clínica, natural, caseira…)', inputs.solution),

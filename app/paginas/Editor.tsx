@@ -2,9 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, CloudUpload, Copy, Download, ExternalLink, Loader2, Monitor, Save, Smartphone, Trash2, Wand2 } from 'lucide-react';
-import { folderSlug as slug, needsVsl, resolveVsl } from '@/lib/pages/funnel';
+import { cleanDomain, folderSlug as slug, needsVsl, resolveVsl } from '@/lib/pages/funnel';
 import { removeTrackers } from '@/lib/pages/html';
-import { Funil, CopyHtml, saveFile } from './Funil';
+import { Funil, CopyHtml, pickSite, saveFile } from './Funil';
 import { api, cls, ErrorBox, Seg, post, usd, when, KIND_LABEL, Field, Text, areaCls, Notice } from './shared';
 
 /** Prévia sem os scripts do Autometrics e da FlowTracking: abrir a prévia não pode virar visita. */
@@ -164,8 +164,9 @@ export function Editor({ id, models, pages, hosting, onBack, onChanged, onOpen, 
 function Publish({ page, name, dirty, save, onDone }: { page: any; name: string; dirty: boolean; save: () => Promise<boolean>; onDone: () => void }) {
   const [sites, setSites] = useState<any[] | null>(null);
   const [connected, setConnected] = useState(true);
-  const [domain, setDomain] = useState(page.domain || '');
-  const [folder, setFolder] = useState(page.folder || slug(name));
+  const wanted = page.domain || cleanDomain(page.inputs?.domain || '');
+  const [domain, setDomain] = useState(wanted);
+  const [folder, setFolder] = useState(page.folder || page.inputs?.vslFolder || slug(name));
   const [copyImages, setCopyImages] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -176,9 +177,9 @@ function Publish({ page, name, dirty, save, onDone }: { page: any; name: string;
       setConnected(body.connected !== false);
       setSites(body.sites || []);
       if (body.error) setError(body.error);
-      if (!page.domain && body.sites?.[0]) setDomain(body.sites[0].domain);
+      setDomain(pickSite(body.sites || [], wanted));
     });
-  }, [page.domain]);
+  }, [wanted]);
 
   const run = async (confirmed = false) => {
     setBusy(true); setError(''); setDone(null);
@@ -198,11 +199,11 @@ function Publish({ page, name, dirty, save, onDone }: { page: any; name: string;
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="Domínio na Hostinger">
           <select value={domain} onChange={e => setDomain(e.target.value)} disabled={!sites} className={`${cls.input} h-10 w-full`}>
-            {!sites && <option>Carregando…</option>}
+            {!sites ? <option>Carregando…</option> : !domain && <option value="">Escolha o domínio</option>}
             {sites?.map(s => <option key={s.domain} value={s.domain}>{s.domain}{s.enabled ? '' : ' (suspenso)'}</option>)}
           </select>
         </Field>
-        <Field label="Pasta (vira o fim do endereço)" help={domain && cleanFolder ? `Endereço: https://${domain}/${cleanFolder}/` : 'Use letras, números e hífen.'}>
+        <Field label="Pasta (vira o fim do endereço)" help={domain && cleanFolder ? `Endereço: https://${domain}/${cleanFolder}/` : sites && !domain && wanted ? `${wanted} não está na sua Hostinger. Escolha outro domínio.` : 'Use letras, números e hífen.'}>
           <Text value={folder} onChange={setFolder} placeholder="nome-da-pagina" />
         </Field>
       </div>

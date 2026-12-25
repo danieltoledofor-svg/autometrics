@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, CloudUpload, Copy, Download, ExternalLink, FolderArchive, Link2, Loader2, Sparkles } from 'lucide-react';
-import { VSL_TOKEN, cleanDomain, folderSlug, makeZip, needsVsl, pageAddress, resolveVsl } from '@/lib/pages/funnel';
+import { VSL_TOKEN, cleanDomain, folderFromLink, folderSlug, linkDomain, makeZip, needsVsl, pageAddress, resolveVsl, sameDomain } from '@/lib/pages/funnel';
 import { api, cls, ErrorBox, Field, Notice, post, Text } from './shared';
 
 export function saveFile(name: string, data: BlobPart, type = 'text/html') {
@@ -29,6 +29,9 @@ export function CopyHtml({ html, disabled }: { html: () => string | null; disabl
     </button>
   );
 }
+
+/** O domínio pedido, se estiver na Hostinger. Nunca troca por outro em silêncio. */
+export const pickSite = (sites: any[], wanted: string): string => (wanted ? sites.find(s => sameDomain(s.domain, wanted))?.domain || '' : sites[0]?.domain || '');
 
 const state = (p: any) => (p.status === 'gerando' ? 'IA escrevendo' : p.status === 'erro' ? 'Falhou' : p.published_url ? 'Publicada' : 'Pronta, não publicada');
 
@@ -63,22 +66,25 @@ function BridgeSide({ page, html, vsl, vslAddress, pages, hosting, prepare, relo
   const [links, setLinks] = useState<any[] | null>(null);
   const [from, setFrom] = useState('');
   const [sites, setSites] = useState<any[] | null>(null);
-  const [domain, setDomain] = useState(page.domain || vsl?.domain || '');
+  const link0 = page.inputs?.ctaUrl || '';
+  const wanted = page.domain || vsl?.domain || cleanDomain(page.inputs?.domain || '') || linkDomain(link0);
+  const vslFolder0 = vsl?.folder || folderFromLink(link0) || folderSlug(vsl?.name || '');
+  const [domain, setDomain] = useState(wanted);
   const [folder, setFolder] = useState(page.folder || folderSlug(page.name));
-  const [vslFolder, setVslFolder] = useState(vsl?.folder || folderSlug(vsl?.name || ''));
+  const [vslFolder, setVslFolder] = useState(vslFolder0);
   const [copyImages, setCopyImages] = useState(true);
   const [address, setAddress] = useState(page.inputs?.ctaUrl || '');
   const [done, setDone] = useState<any>(null);
 
-  useEffect(() => { setVslFolder(vsl?.folder || folderSlug(vsl?.name || '')); }, [vsl?.id, vsl?.folder, vsl?.name]);
+  useEffect(() => { setVslFolder(vslFolder0); }, [vsl?.id, vslFolder0]);
   useEffect(() => {
     if (!hosting) return;
     api('/api/pages?view=sites').then(({ body }) => {
       setSites(body.sites || []);
       if (body.error) setError(body.error);
-      setDomain((d: string) => (body.sites?.some((s: any) => s.domain === d) ? d : body.sites?.[0]?.domain || d));
+      setDomain(pickSite(body.sites || [], wanted));
     });
-  }, [hosting]);
+  }, [hosting, wanted]);
   // Enquanto a IA escreve a VSL, esta parte acompanha sozinha.
   useEffect(() => {
     if (vsl?.status !== 'gerando') return;
@@ -174,9 +180,9 @@ function BridgeSide({ page, html, vsl, vslAddress, pages, hosting, prepare, relo
             <p className={cls.help}>{hosting ? 'A VSL sobe primeiro e a bridge sobe já com o endereço dela.' : 'Sem a Hostinger ligada, baixe os arquivos e suba na sua hospedagem. Para enviar direto, ligue em Hostinger e custo.'}</p>
           </div>
           <div className="grid sm:grid-cols-3 gap-4">
-            <Field label="Domínio" help={hosting ? '' : 'Em branco, as duas pastas precisam ficar lado a lado.'}>
+            <Field label="Domínio" help={hosting ? (sites && !domain && wanted ? `${wanted} não está na sua Hostinger.` : '') : 'Em branco, as duas pastas precisam ficar lado a lado.'}>
               {hosting && (sites === null || sites.length > 0)
-                ? <select value={domain} onChange={e => setDomain(e.target.value)} disabled={!sites} className={`${cls.input} h-10 w-full`}>{!sites && <option>Carregando…</option>}{sites?.map(s => <option key={s.domain} value={s.domain}>{s.domain}{s.enabled ? '' : ' (suspenso)'}</option>)}</select>
+                ? <select value={domain} onChange={e => setDomain(e.target.value)} disabled={!sites} className={`${cls.input} h-10 w-full`}>{!sites ? <option>Carregando…</option> : !domain && <option value="">Escolha o domínio</option>}{sites?.map(s => <option key={s.domain} value={s.domain}>{s.domain}{s.enabled ? '' : ' (suspenso)'}</option>)}</select>
                 : <Text value={domain} onChange={setDomain} placeholder="seudominio.com" />}
             </Field>
             <Field label="Pasta da bridge" help={d && f ? pageAddress(d, f) : ''}><Text value={folder} onChange={setFolder} /></Field>
@@ -192,7 +198,7 @@ function BridgeSide({ page, html, vsl, vslAddress, pages, hosting, prepare, relo
           {done && <Notice tone="ok">{[['Bridge', done.bridge], ['VSL', done.vsl]].map(([n, r]: any) => <span key={n} className="block">{n}: <a href={r.url} target="_blank" rel="noopener noreferrer" className="underline font-medium inline-flex items-center gap-1 break-all">{r.url} <ExternalLink size={13} aria-hidden="true" /></a>{r.skipped ? ` · ${r.skipped} imagens ficaram no endereço original` : ''}</span>)}</Notice>}
           {done?.staleBridges?.length > 0 && <Notice tone="warn">A VSL mudou de endereço. Publique de novo: {done.staleBridges.join(', ')}.</Notice>}
           <div className="grid sm:grid-cols-2 gap-3 border-t border-line pt-4">
-            {[{ t: 'Só a bridge', h: d && vf ? resolveVsl(html, pageAddress(d, vf)) : vslAddress ? resolveVsl(html, vslAddress) : null, n: f }, { t: 'Só a VSL', h: vsl.html || null, n: vf }].map(x => (
+            {[{ t: 'Só a bridge', h: d && vf && !(link0 && !sameDomain(linkDomain(link0), d)) ? resolveVsl(html, pageAddress(d, vf)) : vslAddress ? resolveVsl(html, vslAddress) : null, n: f }, { t: 'Só a VSL', h: vsl.html || null, n: vf }].map(x => (
               <div key={x.t} className="grid gap-2 content-start">
                 <span className="text-[13px] font-medium text-ink">{x.t}</span>
                 <div className="flex flex-wrap gap-2">
@@ -208,9 +214,9 @@ function BridgeSide({ page, html, vsl, vslAddress, pages, hosting, prepare, relo
 
       {linked && (
         <details className={`${cls.card} p-4`} open={!vsl}>
-          <summary className="text-[13px] font-medium text-ink cursor-pointer">A página da VSL está em outro endereço?</summary>
+          <summary className="text-[13px] font-medium text-ink cursor-pointer">Mudar o link dos botões</summary>
           <div className="grid gap-3 mt-3">
-            <Field label="Endereço da VSL" help="Vale ao publicar, baixar ou copiar só a bridge. Ao publicar a VSL pelo Autometrics, o endereço dela entra no lugar deste."><Text value={address} onChange={setAddress} placeholder="https://seudominio.com/vsl/" /></Field>
+            <Field label="Link dos botões (endereço da VSL)" help="Vale ao publicar, baixar ou copiar só a bridge. Ao publicar a VSL pelo Autometrics, o endereço dela entra no lugar deste."><Text value={address} onChange={setAddress} placeholder="https://seudominio.com/vsl/" /></Field>
             <button onClick={saveAddress} disabled={busy !== '' || address === (page.inputs?.ctaUrl || '')} className={`${cls.btn} ${cls.secondary} w-fit`}>Guardar endereço</button>
           </div>
         </details>
