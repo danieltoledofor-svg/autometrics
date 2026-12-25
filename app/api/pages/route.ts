@@ -9,7 +9,7 @@ import {
 } from '@/lib/pages/html';
 import { listSites, uploadFiles, safePath, type HostingerSite } from '@/lib/pages/hostinger';
 import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, needsLogo, resolveLogo, LOGO_TOKEN, folderSlug, pageAddress } from '@/lib/pages/funnel';
-import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, AUDIT_FORMAT, REVISE_FORMAT, type Template } from '@/lib/pages/templates';
+import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, AUDIT_FORMAT, REVISE_FORMAT, LANGS, headlinesPrompt, readJson, type Template } from '@/lib/pages/templates';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -21,7 +21,7 @@ export const maxDuration = 300;
  * GET  ?id=…                 uma página com o HTML
  * GET  ?view=sites           sites da Hostinger
  * GET  ?view=cost            gasto da IA nas páginas + saldo do OpenRouter
- * POST { action, ... }       clone_read, clone_save, generate, revise, rewrite, undo, step, audit, save, delete,
+ * POST { action, ... }       clone_read, clone_save, headlines, translate_headline, generate, revise, rewrite, undo, step, audit, save, delete,
  *                            template_save, template_delete, hosting_save, hosting_remove, publish,
  *                            link (bridge → VSL), vsl_address, publish_funnel (as duas de uma vez)
  */
@@ -192,6 +192,48 @@ export async function POST(request: Request) {
         return NextResponse.json({ id: data.id, counts: rep.counts, vturbReplaced });
       }
 
+      // ── Headlines ───────────────────────────────────────────────────────────────
+      case 'headlines': {
+        if (!aiEnabled()) return bad('A chave do OpenRouter não está configurada no servidor.');
+        const inputs = body.inputs || {};
+        const kind = ['bridge', 'vsl', 'advertorial'].includes(body.kind) ? String(body.kind) : 'bridge';
+        if (!String(inputs.niche || '').trim()) return bad('Informe o nicho antes de criar as headlines.');
+        const model = PAGE_MODELS.some(m => m.id === body.model) ? String(body.model) : PAGE_MODELS[0].id;
+        const { data: bridge } = kind === 'vsl' && inputs.bridgePageId ? await db.from('pages').select('html').eq('id', inputs.bridgePageId).eq('user_id', uid).maybeSingle() : { data: null };
+        const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(0, 30).map((x: any) => `- ${String(x).slice(0, 300)}`);
+        const line = (label: string, v: any) => (String(v || '').trim() ? `- ${label}: ${String(v).trim().slice(0, 3000)}` : '');
+        const res = await askText({
+          fn: 'paginas', userId: uid, models: [model, fallbackFor(model)], maxTokens: 8000, temperature: 0.9,
+          system: headlinesPrompt(kind, String(inputs.lang || 'en'), BUILT_IN.find(t => t.key === 'skill-master-copywriter')!.instructions),
+          user: [
+            line('Nicho / condição', inputs.niche), line('Produto (não cite na headline)', inputs.product), line('País / público', inputs.audience),
+            line('Dor', inputs.pain), line('Linha de solução', inputs.solution), line('Palavras-chave da campanha', inputs.keywords), line('Ângulo desejado', inputs.angle), line('Observações', inputs.notes),
+            line('Pedido do usuário para estas headlines (tem prioridade)', body.request),
+            avoid.length ? `\nJá foram criadas e não agradaram. Traga ideias novas:\n${avoid.join('\n')}` : '',
+            bridge?.html ? `\nTexto da bridge que leva a esta página:\n${plainText(bridge.html).slice(0, 8000)}` : '',
+            inputs.transcript ? `\nTranscrição da VSL:\n${String(inputs.transcript).slice(0, 60000)}` : '',
+          ].filter(Boolean).join('\n'),
+        });
+        const text = (v: any) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+        const options = (readJson(res.text)?.options || []).map((o: any) => ({ angle: text(o.angle) || 'opção', headline: text(o.headline), sub: text(o.sub), headlinePt: text(o.headline_pt), subPt: text(o.sub_pt) })).filter((o: any) => o.headline && o.sub).slice(0, 5);
+        if (!options.length) return bad('A IA respondeu fora do formato. Tente de novo ou escolha outra IA.', 502);
+        return NextResponse.json({ options, model: res.model, cost: res.cost });
+      }
+      case 'translate_headline': {
+        if (!aiEnabled()) return bad('A chave do OpenRouter não está configurada no servidor.');
+        const headline = String(body.headline || '').trim().slice(0, 600), sub = String(body.sub || '').trim().slice(0, 600);
+        if (!headline) return bad('Escreva a headline antes de traduzir.');
+        const model = PAGE_MODELS.some(m => m.id === body.model) ? String(body.model) : PAGE_MODELS[0].id;
+        const res = await askText({
+          fn: 'paginas', userId: uid, models: [model, fallbackFor(model)], maxTokens: 4000, temperature: 0.2,
+          system: `Traduza a headline e a subheadline para ${LANGS[String(body.lang)] || LANGS.pt}. Fiel ao sentido, natural para um nativo e com a mesma força. Não acrescente nada. Se a subheadline vier vazia, devolva vazia. Responda SÓ com JSON válido: {"headline":"...","sub":"..."}`,
+          user: JSON.stringify({ headline, sub }),
+        });
+        const out = readJson(res.text);
+        if (!out?.headline) return bad('A IA respondeu fora do formato. Tente de novo ou escolha outra IA.', 502);
+        return NextResponse.json({ headline: String(out.headline).trim(), sub: sub ? String(out.sub || '').trim() : '', cost: res.cost });
+      }
+
       // ── Criador com IA ─────────────────────────────────────────────────────────
       case 'generate': {
         if (!aiEnabled()) return bad('A chave do OpenRouter não está configurada no servidor.');
@@ -205,8 +247,9 @@ export async function POST(request: Request) {
 
         if (String(inputs.flowScript || '').trim() && !flowScript(inputs.flowScript)) return bad('O script da FlowTracking não parece completo. Copie de <script até </script> e cole de novo.');
         const name = String(inputs.name || t.name).slice(0, 200);
+        for (const k of ['headline', 'subheadline']) inputs[k] = String(inputs[k] || '').replace(/\s+/g, ' ').trim().slice(0, 600);
         let data = inputs;
-        if (t.kind === 'vsl') data = { ...vslInputs(inputs), headline: String(inputs.headline || '').trim().slice(0, 400) };
+        if (t.kind === 'vsl') data = vslInputs(inputs);
         if (t.kind === 'bridge') {
           // Etapa 1 do funil: só a copy. Logo, link e rastreamento entram depois, sem chamar a IA de novo.
           const { data: target } = inputs.vslPageId ? await db.from('pages').select('id').eq('id', inputs.vslPageId).eq('user_id', uid).maybeSingle() : { data: null };
@@ -257,7 +300,7 @@ export async function POST(request: Request) {
           try {
             const out = action === 'revise'
               ? await reviseHtml({ uid, model, html: page.html, request })
-              : await writePage({ db, uid, t: t!, skills: all.filter(x => x.kind === 'skill' && x.key !== 'skill-auditoria-copy'), lang: String(page.inputs?.lang || 'en'), model, inputs: { ...page.inputs, notes: [page.inputs?.notes, request].filter(Boolean).join('\n') } });
+              : await writePage({ db, uid, t: t!, skills: all.filter(x => x.kind === 'skill' && x.key !== 'skill-auditoria-copy'), lang: String(page.inputs?.lang || 'en'), model, inputs: { ...page.inputs, notes: [page.inputs?.notes, request && `PEDIDO MAIS RECENTE (vale acima dos outros campos, inclusive do título): ${request}`].filter(Boolean).join('\n') } });
             await db.from('pages').update({ ...out, inputs: kept, cost_usd: Number(page.cost_usd || 0) + out.cost_usd, status: 'pronta', updated_at: new Date().toISOString() }).eq('id', page.id);
           } catch (e: any) {
             await db.from('pages').update({ status: page.html ? 'pronta' : 'erro', notes: `A mudança não foi feita, e a página ficou como estava: ${e?.message || e}`, updated_at: new Date().toISOString() }).eq('id', page.id);
@@ -458,7 +501,7 @@ export async function POST(request: Request) {
 }
 
 /** Na bridge, o formulário não leva os campos da VSL (o player iria parar dentro da bridge). */
-const bridgeInputs = ({ vturb, ctaMode, pitchTime, advertorialUrl, producerUrl, checkout2, checkout3, checkout6, bridgePageId, otoUrl, headline, ...rest }: any) => rest;
+const bridgeInputs = ({ vturb, ctaMode, pitchTime, advertorialUrl, producerUrl, checkout2, checkout3, checkout6, bridgePageId, otoUrl, ...rest }: any) => rest;
 const vslInputs = ({ ctaUrl, otoUrl, vslPageId, ...rest }: any) => rest;
 
 async function bridgesOf(db: any, uid: string, vslId: string): Promise<any[]> {
@@ -545,6 +588,9 @@ async function publishPage({ db, uid, token, site, page, folder, html: source, c
   return { url, images: files.length - 1, skipped: skipped.length };
 }
 
+/** Só o texto que o leitor vê. */
+const plainText = (html: string) => html.replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
 /** Escreve a página e guarda o resultado na linha dela. */
 async function writeRow({ id, ...job }: { db: any; uid: string; id: string; t: Template; skills: Template[]; lang: string; model: string; inputs: any }) {
   try {
@@ -608,7 +654,8 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       field('Nicho / condição', inputs.niche),
       field('Produto', inputs.product),
       field('Nome da logo (nome do site: escreva exatamente assim no cabeçalho, no rodapé e onde citar o site)', token ? `${LOGO_TOKEN} (escreva exatamente assim, inteiro e num elemento só; o sistema troca pelo nome)` : inputs.portal),
-      field('Título principal da página (h1): use EXATAMENTE este texto, sem mudar nada', t.kind === 'vsl' ? inputs.headline : ''),
+      field('Título principal da página (h1): use EXATAMENTE este texto, sem mudar nada', inputs.headline),
+      field('Subtítulo logo abaixo do título: use EXATAMENTE este texto, sem mudar nada', inputs.subheadline),
       field('Domínio do site (só referência; não invente links com ele)', inputs.domain),
       field('País / público', inputs.audience),
       field('Cluster semântico — DOR (sintoma, medo)', inputs.pain),
@@ -647,8 +694,8 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
     }
     if (token && !needsVsl(html)) vturbNote += '\n\nAviso: a IA não deixou os botões prontos para o link. Peça "Escrever outra versão" ou coloque {{URL_DA_VSL}} no href dos botões, na parte HTML.';
     if (token && !needsLogo(html)) vturbNote += '\n\nAviso: a IA não marcou o lugar da logo. Peça "Escrever outra versão" ou coloque {{NOME_DA_LOGO}} no cabeçalho, na parte HTML.';
-    const plain = (x: string) => x.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&(?:#39|rsquo|lsquo);|[’‘]/g, "'").replace(/&(?:quot|ldquo|rdquo);|[“”]/g, '"').replace(/\s+/g, ' ').toLowerCase();
-    if (t.kind === 'vsl' && inputs.headline && !plain(html).includes(plain(inputs.headline).trim())) vturbNote += '\n\nAviso: a IA mudou a headline que você pediu. Confira o título da página.';
+    const plain = (x: string) => plainText(x).replace(/&amp;/g, '&').replace(/&(?:#39|rsquo|lsquo);|[’‘]/g, "'").replace(/&(?:quot|ldquo|rdquo);|[“”]/g, '"').replace(/\s+/g, '').toLowerCase();   // sem espaços: o destaque em <em> não conta como mudança
+    for (const [label, v] of [['headline', inputs.headline], ['subheadline', inputs.subheadline]]) if (v && !plain(html).includes(plain(v).trim())) vturbNote += `\n\nAviso: a IA mudou a ${label} que você escolheu. Confira o topo da página.`;
     html = injectAutometrics(injectFlow(html, inputs.flowScript), uid, appUrl());
     const cut = res.finish === 'length' ? '\n\nAviso: a resposta bateu no limite de tamanho e pode ter vindo cortada no fim. Confira o rodapé ou gere de novo.' : '';
     const fellBack = res.model !== model ? `\n\nA IA escolhida (${model}) falhou; a página foi escrita pela reserva (${res.model}).` : '';

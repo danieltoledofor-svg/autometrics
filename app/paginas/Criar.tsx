@@ -5,16 +5,18 @@ import { Loader2, Sparkles } from 'lucide-react';
 import { SHARED_FIELDS, defaultVslLink, fullComments, fullTranscript, withDomain } from '@/lib/pages/funnel';
 import { api, cls, ErrorBox, Seg, post, usd, Field, Text, Area, FileText, Notice } from './shared';
 import { badFlow, FlowField, isPlayerOnly, modeFor, VSL_EMPTY, VslFields } from './Campos';
+import { Headlines, HEADLINE_EMPTY } from './Headlines';
 import { EscolhaModelo, JanelaExemplo } from './Exemplo';
 import { Etapas } from './Etapas';
 
 type Kind = 'bridge' | 'vsl' | 'advertorial';
 const DRAFT = 'autometrics_paginas_rascunho';
+const HEADLINES = 'autometrics_headlines_';
 
 const EMPTY = {
   name: '', lang: 'en', niche: '', product: '', domain: '', portal: '', audience: 'Estados Unidos, 45+',
   pain: '', solution: '', keywords: '', angle: '', transcript: '', comments: '', notes: '',
-  ctaUrl: '', bridgePageId: '', vslPageId: '', otoUrl: '', expert: '', flowScript: '', ...VSL_EMPTY,
+  ctaUrl: '', bridgePageId: '', vslPageId: '', otoUrl: '', expert: '', flowScript: '', ...VSL_EMPTY, ...HEADLINE_EMPTY,
 };
 
 /**
@@ -33,6 +35,7 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
   const [error, setError] = useState('');
   const [viewing, setViewing] = useState<any>(null);
   const [inherited, setInherited] = useState('');
+  const [round, setRound] = useState(0);
 
   const opened = useRef(false);
   useEffect(() => {
@@ -105,7 +108,7 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
     setBusy(false);
     if (!ok) { setError(body.error || 'Não foi possível pedir a página.'); return; }
     // A ligação, a headline e o script da FlowTracking valem só para esta página: a próxima começa sem eles.
-    try { localStorage.setItem(DRAFT, JSON.stringify({ f: { ...f, transcript: f.transcript.slice(0, 80000), bridgePageId: '', vslPageId: '', flowScript: '', headline: '' }, kind, model })); } catch { /* cheio */ }
+    try { localStorage.setItem(DRAFT, JSON.stringify({ f: { ...f, transcript: f.transcript.slice(0, 80000), bridgePageId: '', vslPageId: '', flowScript: '', ...HEADLINE_EMPTY }, kind, model })); localStorage.removeItem(HEADLINES + kind); } catch { /* cheio */ }
     onCreated(body.id);
   };
 
@@ -184,7 +187,7 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
           <div className="sm:col-span-2 grid gap-3"><FlowField value={f.flowScript} onChange={set('flowScript')} /></div>
         </div>
         <div className={`${cls.card} p-4 grid sm:grid-cols-2 gap-4`}>
-          <h2 className={`${cls.h2} sm:col-span-2`}>{kind === 'vsl' ? 'Vídeo e headline' : 'Links'}</h2>
+          <h2 className={`${cls.h2} sm:col-span-2`}>{kind === 'vsl' ? 'Vídeo' : 'Links'}</h2>
           {kind === 'vsl' && <VslFields f={f} set={set} playerOnly={playerOnly} />}
         {kind === 'advertorial' && <>
           <Field label="Link da OTO (destino dos botões e do voltar) *" wide><Text value={f.otoUrl} onChange={set('otoUrl')} placeholder="https://seudominio.com/oferta/" /></Field>
@@ -215,6 +218,10 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
           onUse={v => { pick(viewing.key); if (viewing.key === 'vsl-page-creator' && v) set('ctaMode')(v); setViewing(null); }} />
       )}
 
+      <Headlines key={`${kind}-${round}`} kind={kind} title={`${n(5)}Headline e subheadline`} lang={f.lang} models={meta?.models || []} defaultModel={model} inputs={f} storageKey={HEADLINES + kind}
+        value={{ headline: f.headline, subheadline: f.subheadline, headlinePt: f.headlinePt, subheadlinePt: f.subheadlinePt, headlineLang: f.headlineLang }}
+        onChange={v => setF(cur => ({ ...cur, ...v }))} blocked={!f.niche.trim() ? 'Preencha o nicho para criar as opções.' : ''} />
+
       <ErrorBox text={error} />
       {!meta?.ai && <Notice tone="warn">A chave do OpenRouter não está configurada no servidor.</Notice>}
       <div className="flex flex-wrap items-center gap-3">
@@ -222,7 +229,7 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
           {busy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />} {kind === 'bridge' ? 'Escrever a copy' : 'Criar página'}
         </button>
         <span className={cls.help}>{missing.length ? `Falta ${missing.join(', ')}.` : `A IA leva de 1 a 4 minutos. ${kind === 'bridge' ? 'Depois você lê, ajusta e aprova antes de seguir.' : 'Você pode sair desta parte: a página aparece em Minhas páginas.'}`}</span>
-        <button onClick={() => { if (confirm('Limpar o formulário?')) { setF(EMPTY); setInherited(''); } }} className={`${cls.btn} ${cls.quiet} ml-auto`}>Limpar</button>
+        <button onClick={() => { if (confirm('Limpar o formulário?')) { setF(EMPTY); setInherited(''); setRound(r => r + 1); try { localStorage.removeItem(HEADLINES + kind); } catch { /* ok */ } } }} className={`${cls.btn} ${cls.quiet} ml-auto`}>Limpar</button>
       </div>
     </div>
   );

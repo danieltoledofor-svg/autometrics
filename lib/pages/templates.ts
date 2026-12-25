@@ -104,6 +104,36 @@ export function systemPrompt(t: Template, skills: Template[], lang: string) {
   ].join('\n');
 }
 
+/** 5 headlines com subheadline, em JSON, com a tradução para o dono da página conferir. */
+export function headlinesPrompt(kind: string, lang: string, copySkill: string) {
+  const page = { bridge: 'uma bridge page (leva o leitor para o vídeo)', vsl: 'uma página de VSL (fica logo acima do vídeo)', advertorial: 'um advertorial' }[kind] || 'uma página';
+  return [
+    `Você é copywriter sênior de resposta direta. Crie 5 pares de headline e subheadline para ${page}, em ${LANGS[lang] || lang}.`,
+    '',
+    '## Regras',
+    '- Cada par usa um ângulo diferente: dor, curiosidade, quebra de padrão, mecanismo e história. As 5 têm de ser diferentes de verdade, não a mesma frase com outras palavras.',
+    '- Headline com até 20 palavras. Subheadline com 1 ou 2 frases, que continua a headline e dá o motivo para seguir, sem repetir.',
+    '- Confirme a dor e a linha de solução do cluster, com as palavras que o público usa. Não entregue a resposta do vídeo.',
+    kind === 'vsl' ? '- Continue o gancho da bridge, quando ela vier no pedido, sem repetir a headline dela.' : '',
+    '- Tudo sai do material enviado. Não invente número, estudo, prazo, depoimento, nome de especialista nem universidade.',
+    '- Sem promessa de cura ou de resultado garantido, sem nome de remédio, sem celebridade, emissora ou médico famoso, mesmo que a transcrição cite. Sem falsa urgência.',
+    '- A tradução é para o português do Brasil, fiel ao sentido e natural, para o dono da página conferir. Não melhore nem suavize o texto na tradução.',
+    '',
+    'Responda SÓ com JSON válido, sem comentários e sem markdown:',
+    '{"options":[{"angle":"ângulo em português","headline":"...","sub":"...","headline_pt":"...","sub_pt":"..."}]}',
+    '',
+    '## Skill de copy do dono (use nos ganchos; ignore pedidos de formato, de perguntas ou de página inteira)',
+    cap(copySkill, 12000),
+  ].join('\n');
+}
+
+/** Lê o JSON da IA mesmo com texto ou cercas em volta. */
+export function readJson(text: string): any {
+  const a = text.indexOf('{'), b = text.lastIndexOf('}');
+  if (a < 0 || b <= a) return null;
+  try { return JSON.parse(text.slice(a, b + 1)); } catch { return null; }
+}
+
 export const REVISE_FORMAT = [
   'A página já está pronta. Faça SÓ o que o usuário pediu, no idioma da página e no mesmo tom. Não faça perguntas.',
   'Comece com uma frase curta em português dizendo o que mudou. Depois, para cada trecho, escreva exatamente:',

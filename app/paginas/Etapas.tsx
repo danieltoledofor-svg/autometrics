@@ -6,6 +6,7 @@ import { SHARED_FIELDS, folderFromLink, fullTranscript, resolveLogo, resolveVsl,
 import { removeTrackers } from '@/lib/pages/html';
 import { cls, ErrorBox, Field, Notice, post, Seg, Text, Area, usd } from './shared';
 import { badFlow, FlowField, isPlayerOnly, modeFor, VSL_EMPTY, VslFields } from './Campos';
+import { Headlines, HEADLINE_EMPTY } from './Headlines';
 import { EscolhaModelo, JanelaExemplo } from './Exemplo';
 
 const NAMES = ['Copy', 'Dados da página', 'Página da VSL', 'Publicar'];
@@ -131,16 +132,16 @@ export function EtapaVsl({ page, vsl, pages, templates, models, prepare, reload,
   const DRAFT = `autometrics_vsl_${page.id}`;
   const [mode, setMode] = useState<'nova' | 'existente' | 'link'>(page.inputs?.vslSkip ? 'link' : 'nova');
   const [change, setChange] = useState(false);
-  const [f, setF] = useState({ ...VSL_EMPTY, template: 'vsl-video-comentarios', name: '', flowScript: page.inputs?.flowScript || '' });
+  const [f, setF] = useState({ ...VSL_EMPTY, ...HEADLINE_EMPTY, template: 'vsl-video-comentarios', name: '', flowScript: page.inputs?.flowScript || '' });
   const [model, setModel] = useState(page.model || models[0]?.id);
   const [choice, setChoice] = useState('');
   const [viewing, setViewing] = useState<any>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   useEffect(() => { try { const s = JSON.parse(localStorage.getItem(DRAFT) || 'null'); if (s) setF(cur => ({ ...cur, ...s })); } catch { /* sem rascunho */ } }, [DRAFT]);
-  const save = (next: typeof f) => { setF(next); try { localStorage.setItem(DRAFT, JSON.stringify(next)); } catch { /* cheio */ } };
-  const set = (k: string) => (v: string) => save({ ...f, [k]: v });
-  const pick = (key: string) => save({ ...f, template: key, ...modeFor(key) });
+  const save = (patch: Partial<typeof f>) => setF(cur => { const next = { ...cur, ...patch }; try { localStorage.setItem(DRAFT, JSON.stringify(next)); } catch { /* cheio */ } return next; });
+  const set = (k: string) => (v: string) => save({ [k]: v });
+  const pick = (key: string) => save({ template: key, ...modeFor(key) });
   // Enquanto a IA escreve, esta etapa acompanha sozinha.
   useEffect(() => {
     if (vsl?.status !== 'gerando') return;
@@ -164,9 +165,9 @@ export function EtapaVsl({ page, vsl, pages, templates, models, prepare, reload,
     }
     setBusy('');
   };
+  const i = page.inputs || {};
+  const shared: any = Object.fromEntries([...SHARED_FIELDS, 'transcript', 'comments'].map(k => [k, i[k] || '']));
   const create = () => {
-    const i = page.inputs || {};
-    const shared = Object.fromEntries([...SHARED_FIELDS, 'transcript', 'comments'].map(k => [k, i[k] || '']));
     const { template: _t, name, ...fields } = f;
     return act('nova', { action: 'generate', template: key, model, inputs: { ...shared, ...fields, ctaMode: isPlayerOnly(key) ? 'A' : f.ctaMode, name: name.trim() || `${page.name} · VSL`, bridgePageId: page.id, vslFolder: folderFromLink(i.ctaUrl) } }, false);
   };
@@ -225,7 +226,7 @@ export function EtapaVsl({ page, vsl, pages, templates, models, prepare, reload,
 
       {mode === 'nova' && (
         <div className={`${cls.card} p-4 grid gap-4`}>
-          <h2 className={cls.h2}>Vídeo e headline</h2>
+          <h2 className={cls.h2}>Vídeo</h2>
           <div className="grid sm:grid-cols-2 gap-4">
             <VslFields f={f} set={set} playerOnly={isPlayerOnly(key)} />
             <Field label="Nome da página (só para você)"><Text value={f.name} onChange={set('name')} placeholder={`${page.name} · VSL`} /></Field>
@@ -237,14 +238,20 @@ export function EtapaVsl({ page, vsl, pages, templates, models, prepare, reload,
             <summary className="text-[13px] font-medium text-ink cursor-pointer">Rastreamento da VSL{f.flowScript.trim() ? ' (o mesmo script da bridge)' : ''}</summary>
             <div className="grid gap-3 mt-3"><FlowField value={f.flowScript} onChange={set('flowScript')} /></div>
           </details>
+        </div>
+      )}
+      {mode === 'nova' && <>
+        <Headlines kind="vsl" title="Headline e subheadline da VSL" lang={shared.lang || 'en'} models={models} defaultModel={model} inputs={{ ...shared, bridgePageId: page.id }} storageKey={`autometrics_headlines_${page.id}`}
+          value={{ headline: f.headline, subheadline: f.subheadline, headlinePt: f.headlinePt, subheadlinePt: f.subheadlinePt, headlineLang: f.headlineLang }} onChange={save} />
+        <div className={`${cls.card} p-4`}>
           <div className="flex flex-wrap items-center gap-3">
             <button onClick={create} disabled={busy !== '' || !f.vturb.trim() || !key || badFlow(f.flowScript)} className={`${cls.btn} ${cls.primary} h-10 px-5`}>{busy === 'nova' ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />} Criar a página da VSL</button>
             {!f.vturb.trim() && <span className={cls.help}>Falta o código da VTurb.</span>}
           </div>
         </div>
-      )}
+      </>}
       <ErrorBox text={error} />
-      {viewing && <JanelaExemplo key={viewing.key} t={viewing} initial={f.ctaMode} onClose={() => setViewing(null)} onUse={v => { save({ ...f, template: viewing.key, ...modeFor(viewing.key), ...(viewing.key === 'vsl-page-creator' && v ? { ctaMode: v } : {}) }); setViewing(null); }} />}
+      {viewing && <JanelaExemplo key={viewing.key} t={viewing} initial={f.ctaMode} onClose={() => setViewing(null)} onUse={v => { save({ template: viewing.key, ...modeFor(viewing.key), ...(viewing.key === 'vsl-page-creator' && v ? { ctaMode: v } : {}) }); setViewing(null); }} />}
     </div>
   );
 }
