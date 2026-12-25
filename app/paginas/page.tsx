@@ -112,7 +112,7 @@ export default function PagesPage() {
           <ErrorBox text={error} />
 
           {meta && (open
-            ? <Editor key={open} id={open} models={meta.models} pages={meta.pages} hosting={!!meta.hosting?.connected} onBack={closePage} onChanged={load} onOpen={openPage} onCreate={createFrom} />
+            ? <Editor key={open} id={open} models={meta.models} templates={meta.templates} pages={meta.pages} hosting={!!meta.hosting?.connected} onBack={closePage} onChanged={load} onOpen={openPage} onCreate={createFrom} />
             : <>
               <Seg label="Parte da aba" value={view} onChange={v => { setStart(null); pick(v); }} options={[
                 { key: 'criar', label: 'Criar página' },

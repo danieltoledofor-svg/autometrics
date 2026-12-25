@@ -7,6 +7,10 @@
  * bridge é escrita, e pode mudar de endereço depois.
  */
 export const VSL_TOKEN = '{{URL_DA_VSL}}';
+/** O nome da logo também: a copy é aprovada antes de o domínio ser escolhido. */
+export const LOGO_TOKEN = '{{NOME_DA_LOGO}}';
+export const needsLogo = (html?: string | null) => !!html && html.includes(LOGO_TOKEN);
+export const resolveLogo = (html: string, name: string) => html.split(LOGO_TOKEN).join((name || '[Nome da logo]').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -37,6 +41,12 @@ export function domainName(raw: string): string {
 }
 /** Link padrão dos botões: a pasta /vsl/ do domínio. */
 export const defaultVslLink = (raw: string) => (domainName(raw) ? `https://${cleanDomain(raw)}/vsl/` : '');
+/** O domínio preenche a logo e o link dos botões, sem mexer no que foi digitado à mão. */
+export const withDomain = <T extends { domain: string; portal: string; ctaUrl: string }>(cur: T, v: string): T => ({
+  ...cur, domain: v,
+  portal: !cur.portal || cur.portal === domainName(cur.domain) ? domainName(v) : cur.portal,
+  ctaUrl: !cur.ctaUrl || cur.ctaUrl === defaultVslLink(cur.domain) ? defaultVslLink(v) : cur.ctaUrl,
+});
 /** Pasta que o link dos botões aponta (só quando é uma pasta simples: /vsl/). */
 export function folderFromLink(link?: string | null): string {
   try { const p = new URL(link || '').pathname.split('/').filter(Boolean); return p.length === 1 && !p[0].includes('.') ? folderSlug(p[0]) : ''; } catch { return ''; }

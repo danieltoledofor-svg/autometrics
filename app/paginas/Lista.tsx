@@ -33,7 +33,7 @@ export function Lista({ pages, onOpen }: { pages: any[]; onOpen: (id: string) =>
             <button onClick={() => onOpen(p.id)} className="flex-1 min-w-0 text-left">
               <div className="text-[14px] font-medium text-ink truncate">{p.name}</div>
               <div className="text-xs text-ink-subtle truncate">
-                {KIND_LABEL[p.kind] || p.kind} · {when(p.updated_at)}{p.model ? ` · ${p.model.split('/')[1]} ${usd(p.cost_usd)}` : ''}{p.source_url ? ` · de ${p.source_url}` : ''}{p.vsl_id && names.has(p.vsl_id) ? ` · abre a VSL: ${names.get(p.vsl_id)}` : ''}
+                {KIND_LABEL[p.kind] || p.kind} · {when(p.updated_at)}{p.model ? ` · ${p.model.split('/')[1]} ${usd(p.cost_usd)}` : ''}{p.source_url ? ` · de ${p.source_url}` : ''}{p.vsl_id && names.has(p.vsl_id) ? ` · abre a VSL: ${names.get(p.vsl_id)}` : ''}{p.flow === 'true' && p.status === 'pronta' && !p.published_url ? ` · falta: ${p.copy_ok !== 'true' ? 'aprovar a copy' : p.data_ok !== 'true' ? 'dados da página' : p.vsl_id ? 'publicar' : 'página da VSL ou publicar'}` : ''}
               </div>
             </button>
             {STATUS[p.status] && <span className={`${cls.tag} ${STATUS[p.status].cls} inline-flex items-center gap-1`}>{p.status === 'gerando' && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}{STATUS[p.status].label}</span>}

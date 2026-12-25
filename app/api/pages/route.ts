@@ -5,11 +5,11 @@ import { isOwner } from '@/lib/owner';
 import { askText, aiEnabled, openRouterBalance } from '@/lib/ai/openrouter';
 import {
   fetchPage, absolutize, findVturb, replaceVturb, injectAutometrics, findTrackers, removeTrackers, titleOf, setTitle,
-  flowScript, injectFlow, findLinks, brandOf, applyReplacements, findImages, swapUrls, splitAiPage, producerDigest, hostOf, safeUrl,
+  flowScript, injectFlow, applyEdits, findLinks, brandOf, applyReplacements, findImages, swapUrls, splitAiPage, producerDigest, hostOf, safeUrl,
 } from '@/lib/pages/html';
 import { listSites, uploadFiles, safePath, type HostingerSite } from '@/lib/pages/hostinger';
-import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, folderSlug, pageAddress, folderFromLink } from '@/lib/pages/funnel';
-import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, AUDIT_FORMAT, type Template } from '@/lib/pages/templates';
+import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, needsLogo, resolveLogo, LOGO_TOKEN, folderSlug, pageAddress } from '@/lib/pages/funnel';
+import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, AUDIT_FORMAT, REVISE_FORMAT, type Template } from '@/lib/pages/templates';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -21,7 +21,7 @@ export const maxDuration = 300;
  * GET  ?id=…                 uma página com o HTML
  * GET  ?view=sites           sites da Hostinger
  * GET  ?view=cost            gasto da IA nas páginas + saldo do OpenRouter
- * POST { action, ... }       clone_read, clone_save, generate, audit, save, delete,
+ * POST { action, ... }       clone_read, clone_save, generate, revise, rewrite, undo, step, audit, save, delete,
  *                            template_save, template_delete, hosting_save, hosting_remove, publish,
  *                            link (bridge → VSL), vsl_address, publish_funnel (as duas de uma vez)
  */
@@ -74,8 +74,14 @@ export async function GET(request: Request) {
     const { data, error } = await db.from('pages').select('*').eq('id', id).eq('user_id', own.user.id).maybeSingle();
     if (error) return bad(missingTable(error) ? MIGRATION : error.message, 409);
     if (!data) return bad('Página não encontrada.', 404);
+    // Se o servidor reiniciou no meio da escrita, a página não fica presa em "escrevendo".
+    if (data.status === 'gerando' && Date.now() - new Date(data.updated_at).getTime() > 15 * 60_000) {
+      const fix = { status: data.html ? 'pronta' : 'erro', notes: data.html ? 'A última mudança pedida à IA foi interrompida. A página ficou como estava.' : 'A escrita foi interrompida. Use "Escrever outra versão" para tentar de novo.' };
+      await db.from('pages').update(fix).eq('id', id);
+      Object.assign(data, fix);
+    }
     // O outro lado do funil: a VSL desta página e as bridges que levam a ela.
-    const cols = 'id, kind, name, status, html, notes, domain, folder, published_url';
+    const cols = 'id, kind, name, status, html, notes, inputs, model, cost_usd, updated_at, domain, folder, published_url';
     const [{ data: vsl }, { data: bridges }] = await Promise.all([
       data.inputs?.vslPageId ? db.from('pages').select(cols).eq('id', data.inputs.vslPageId).eq('user_id', own.user.id).maybeSingle() : Promise.resolve({ data: null }),
       db.from('pages').select('id, name, status, published_url').eq('user_id', own.user.id).eq('inputs->>vslPageId', id).order('updated_at', { ascending: false }),
@@ -114,7 +120,7 @@ export async function GET(request: Request) {
   }
 
   const [{ data: pages, error }, mine, { data: host }, price] = await Promise.all([
-    db.from('pages').select('id, kind, status, name, source_url, template_key, model, cost_usd, domain, folder, published_url, published_at, created_at, updated_at, vsl_id:inputs->>vslPageId')
+    db.from('pages').select('id, kind, status, name, source_url, template_key, model, cost_usd, domain, folder, published_url, published_at, created_at, updated_at, vsl_id:inputs->>vslPageId, flow:inputs->>flow, copy_ok:inputs->>copyOk, data_ok:inputs->>dataOk')
       .eq('user_id', own.user.id).order('updated_at', { ascending: false }).limit(300),
     userTemplates(db, own.user.id),
     db.from('page_hosting').select('updated_at').eq('user_id', own.user.id).maybeSingle(),
@@ -199,73 +205,108 @@ export async function POST(request: Request) {
 
         if (String(inputs.flowScript || '').trim() && !flowScript(inputs.flowScript)) return bad('O script da FlowTracking não parece completo. Copie de <script até </script> e cole de novo.');
         const name = String(inputs.name || t.name).slice(0, 200);
-        if (t.kind === 'bridge' && String(inputs.ctaUrl || '').trim()) inputs.ctaUrl = safeUrl(String(inputs.ctaUrl));
-        const mode = t.kind === 'bridge' ? String(inputs.vslMode || 'link') : '';
-        const tVsl = mode === 'nova' ? all.find(x => x.key === inputs.vslTemplate && x.kind === 'vsl') : null;
-        if (mode === 'nova' && !tVsl) return bad('Escolha o modelo da página da VSL.');
-        if (mode === 'existente') {
-          const { data: target } = await db.from('pages').select('id').eq('id', inputs.vslPageId || '').eq('user_id', uid).maybeSingle();
-          if (!target) return bad('Escolha a página da VSL que esta bridge vai abrir.');
+        let data = inputs;
+        if (t.kind === 'vsl') data = { ...vslInputs(inputs), headline: String(inputs.headline || '').trim().slice(0, 400) };
+        if (t.kind === 'bridge') {
+          // Etapa 1 do funil: só a copy. Logo, link e rastreamento entram depois, sem chamar a IA de novo.
+          const { data: target } = inputs.vslPageId ? await db.from('pages').select('id').eq('id', inputs.vslPageId).eq('user_id', uid).maybeSingle() : { data: null };
+          data = { ...bridgeInputs(inputs), vslPageId: target?.id || '', flow: true, copyOk: false, dataOk: false };
         }
-
-        const row = (tpl: Template, title: string, data: any, notes: string) => ({
-          user_id: uid, kind: tpl.kind, name: title.slice(0, 200), html: '', status: 'gerando', notes, template_key: tpl.key, model,
+        const { data: row, error } = await db.from('pages').insert({
+          user_id: uid, kind: t.kind, name, html: '', status: 'gerando', notes: `Escrevendo com ${model}…`, template_key: t.key, model,
           inputs: { ...data, transcript: String(data.transcript || '').slice(0, 60000), comments: String(data.comments || '').slice(0, 15000) },
-        });
-        const insert = async (r: any) => {
-          const { data, error } = await db.from('pages').insert(r).select('id').single();
-          if (error) throw new Error(missingTable(error) ? MIGRATION : error.message);
-          return data.id as string;
-        };
-        const write = async (id: string, tpl: Template, data: any) => {
-          try {
-            const out = await writePage({ db, uid, t: tpl, skills, lang, model, inputs: data });
-            await db.from('pages').update({ ...out, status: 'pronta', updated_at: new Date().toISOString() }).eq('id', id);
-            return out;
-          } catch (e: any) {
-            await db.from('pages').update({ status: 'erro', notes: `A IA não conseguiu escrever a página: ${e?.message || e}`, updated_at: new Date().toISOString() }).eq('id', id);
-            return null;
-          }
-        };
+        }).select('id').single();
+        if (error) return bad(missingTable(error) ? MIGRATION : error.message, 409);
 
-        // Bridge e VSL no mesmo pedido: a bridge sai primeiro, e a VSL é escrita lendo a bridge pronta.
-        if (tVsl) {
-          const vslData = { ...vslInputs(inputs), name: String(inputs.vslName || '').trim() || `${name} · VSL`, vslFolder: folderFromLink(inputs.ctaUrl) };
-          const vslId = await insert(row(tVsl, vslData.name, vslData, 'Na fila: a IA escreve esta página assim que a bridge ficar pronta.'));
-          const bridgeData = { ...bridgeInputs(inputs), vslPageId: vslId };
-          let id: string;
-          try { id = await insert(row(t, name, bridgeData, `Escrevendo com ${model}…`)); }
-          catch (e) { await db.from('pages').delete().eq('id', vslId); throw e; }
-          const linked = { ...vslData, bridgePageId: id };
-          await db.from('pages').update({ inputs: row(tVsl, vslData.name, linked, '').inputs }).eq('id', vslId);
-          after(async () => {
-            await write(id, t, bridgeData);
-            await db.from('pages').update({ notes: `Escrevendo com ${model}…` }).eq('id', vslId);
-            await write(vslId, tVsl, linked);
-          });
-          return NextResponse.json({ id, vslId, status: 'gerando' });
+        // Bridge ainda sem VSL no ar da ferramenta: a ligação já aparece enquanto a IA escreve.
+        const { data: bridge } = t.kind === 'vsl' && data.bridgePageId ? await db.from('pages').select('id, html, inputs').eq('id', data.bridgePageId).eq('user_id', uid).maybeSingle() : { data: null };
+        if (bridge && needsVsl(bridge.html)) {
+          const { data: old } = bridge.inputs?.vslPageId ? await db.from('pages').select('status').eq('id', bridge.inputs.vslPageId).eq('user_id', uid).maybeSingle() : { data: null };
+          if (!old || old.status === 'erro') await db.from('pages').update({ inputs: { ...bridge.inputs, vslPageId: row.id, vslSkip: false } }).eq('id', bridge.id);
         }
-
-        const data = t.kind === 'bridge' ? { ...bridgeInputs(inputs), ...(mode === 'existente' ? { vslPageId: inputs.vslPageId } : { vslPageId: '' }) }
-          : t.kind === 'vsl' ? vslInputs(inputs) : inputs;
-        const id = await insert(row(t, name, data, `Escrevendo com ${model}…`));
         // A IA leva alguns minutos: escreve em segundo plano e a tela acompanha pelo status.
         after(async () => {
-          const out = await write(id, t, data);
-          if (out && t.kind === 'vsl' && data.bridgePageId) {
-            const r = await linkPages(db, uid, data.bridgePageId, id).catch((e: any) => ({ error: e.message }));
-            if (!('ok' in r)) await db.from('pages').update({ notes: `${out.notes}\n\nAviso: a bridge ainda não aponta para esta página. Abra a bridge, vá em Funil e escolha qual link é o botão.` }).eq('id', id);
+          const out = await writeRow({ db, uid, id: row.id, t, skills, lang, model, inputs: data });
+          if (out && bridge) {
+            const r = await linkPages(db, uid, bridge.id, row.id).catch((e: any) => ({ error: e.message }));
+            if (!('ok' in r)) await db.from('pages').update({ notes: `${out.notes}\n\nAviso: a bridge ainda não aponta para esta página. Abra a bridge, vá em Funil e escolha qual link é o botão.` }).eq('id', row.id);
           }
         });
-        return NextResponse.json({ id, status: 'gerando' });
+        return NextResponse.json({ id: row.id, status: 'gerando' });
+      }
+
+      // ── Revisão da copy ─────────────────────────────────────────────────────────
+      // revise: troca só os trechos pedidos. rewrite: escreve tudo de novo com os mesmos dados.
+      case 'revise':
+      case 'rewrite': {
+        if (!aiEnabled()) return bad('A chave do OpenRouter não está configurada no servidor.');
+        const { data: page } = await db.from('pages').select('*').eq('id', body.id).eq('user_id', uid).maybeSingle();
+        if (!page) return bad('Página não encontrada.', 404);
+        if (page.status === 'gerando') return bad('A IA já está escrevendo esta página.');
+        const request = String(body.request || '').trim().slice(0, 4000);
+        if (action === 'revise' && request.length < 4) return bad('Diga o que você quer mudar na copy.');
+        const model = PAGE_MODELS.some(m => m.id === (body.model || page.model)) ? String(body.model || page.model) : PAGE_MODELS[0].id;
+        const all = [...BUILT_IN, ...(await userTemplates(db, uid))];
+        const t = all.find(x => x.key === page.template_key);
+        if (action === 'rewrite' && !t) return bad('O modelo desta página não existe mais. Crie uma página nova.');
+
+        const kept = { ...(page.inputs || {}), previous: page.html, ...(page.inputs?.flow ? { copyOk: false } : {}) };
+        const { error } = await db.from('pages').update({ status: 'gerando', updated_at: new Date().toISOString() }).eq('id', page.id);
+        if (error) return bad(error.message, 500);
+        after(async () => {
+          try {
+            const out = action === 'revise'
+              ? await reviseHtml({ uid, model, html: page.html, request })
+              : await writePage({ db, uid, t: t!, skills: all.filter(x => x.kind === 'skill' && x.key !== 'skill-auditoria-copy'), lang: String(page.inputs?.lang || 'en'), model, inputs: { ...page.inputs, notes: [page.inputs?.notes, request].filter(Boolean).join('\n') } });
+            await db.from('pages').update({ ...out, inputs: kept, cost_usd: Number(page.cost_usd || 0) + out.cost_usd, status: 'pronta', updated_at: new Date().toISOString() }).eq('id', page.id);
+          } catch (e: any) {
+            await db.from('pages').update({ status: page.html ? 'pronta' : 'erro', notes: `A mudança não foi feita, e a página ficou como estava: ${e?.message || e}`, updated_at: new Date().toISOString() }).eq('id', page.id);
+          }
+        });
+        return NextResponse.json({ ok: true, status: 'gerando' });
+      }
+      case 'undo': {
+        const { data: page } = await db.from('pages').select('html, inputs, status').eq('id', body.id).eq('user_id', uid).maybeSingle();
+        if (!page?.inputs?.previous) return bad('Não há versão anterior desta página.');
+        if (page.status === 'gerando') return bad('Espere a IA terminar.');
+        // O rastreamento pode ter mudado depois da versão guardada.
+        const html = injectAutometrics(injectFlow(page.inputs.previous, page.inputs.flowScript), uid, appUrl());
+        const { error } = await db.from('pages').update({ html, inputs: { ...page.inputs, previous: page.html, ...(page.inputs.flow ? { copyOk: false } : {}) }, updated_at: new Date().toISOString() }).eq('id', body.id).eq('user_id', uid);
+        if (error) return bad(error.message, 500);
+        return NextResponse.json({ ok: true });
+      }
+
+      // ── Etapas da bridge ────────────────────────────────────────────────────────
+      case 'step': {
+        const { data: page } = await db.from('pages').select('html, inputs, status').eq('id', body.id).eq('user_id', uid).maybeSingle();
+        if (!page) return bad('Página não encontrada.', 404);
+        if (page.status !== 'pronta') return bad('Espere a página ficar pronta.');
+        const patch: any = {};
+        let html = page.html;
+        if (body.step === 'copy') patch.copyOk = true;
+        else if (body.step === 'vsl') { patch.vslSkip = true; patch.vslPageId = ''; }
+        else if (body.step === 'dados') {
+          const portal = String(body.portal || '').trim().slice(0, 120);
+          if (!portal) return bad('Informe o nome da logo.');
+          if (!String(body.ctaUrl || '').trim()) return bad('Informe o link dos botões.');
+          const raw = String(body.flowScript || '').trim();
+          if (raw && !flowScript(raw)) return bad('O script da FlowTracking não parece completo. Copie de <script até </script> e cole de novo.');
+          Object.assign(patch, { domain: String(body.domain || '').trim().slice(0, 200), portal, ctaUrl: safeUrl(String(body.ctaUrl)), flowScript: raw, dataOk: true });
+          if (raw) html = injectFlow(html, raw);
+          else if (page.inputs?.flowScript) html = removeTrackers(html, ['flowtracking']);
+          html = injectAutometrics(html, uid, appUrl());
+        } else return bad('Etapa desconhecida.');
+        const { error } = await db.from('pages').update({ html, inputs: { ...(page.inputs || {}), ...patch }, updated_at: new Date().toISOString() }).eq('id', body.id).eq('user_id', uid);
+        if (error) return bad(error.message, 500);
+        return NextResponse.json({ ok: true });
       }
       case 'audit': {
-        const { data: page } = await db.from('pages').select('html, notes').eq('id', body.id).eq('user_id', uid).maybeSingle();
+        const { data: page } = await db.from('pages').select('html, notes, inputs').eq('id', body.id).eq('user_id', uid).maybeSingle();
         if (!page) return bad('Página não encontrada.', 404);
         const audit = BUILT_IN.find(t => t.key === 'skill-auditoria-copy')!;
         const copy = BUILT_IN.find(t => t.key === 'skill-master-copywriter')!;
         const model = PAGE_MODELS.some(m => m.id === body.model) ? String(body.model) : 'google/gemini-3.8-flash';
-        const text = page.html.replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 40000);
+        const text = resolveLogo(page.html, page.inputs?.portal || '').replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 40000);
         const res = await askText({
           fn: 'paginas', userId: uid, models: [model, fallbackFor(model)], maxTokens: 5000, temperature: 0.4,
           system: `${audit.instructions}\n\n---\n\n${copy.instructions}\n\n---\n\nA página já está pronta e vem a seguir; não faça perguntas. ${AUDIT_FORMAT}`,
@@ -366,7 +407,8 @@ export async function POST(request: Request) {
         if (!site) return bad('Esse domínio não está na sua Hostinger.');
         const folder = safePath(folderSlug(String(body.folder || '')));
 
-        let html = page.html;
+        if (needsLogo(page.html) && !page.inputs?.portal) return bad('Falta o nome da logo. Preencha na etapa Dados da página.');
+        let html = resolveLogo(page.html, page.inputs?.portal || '');
         if (needsVsl(html)) {
           const { data: vsl } = page.inputs?.vslPageId ? await db.from('pages').select('published_url').eq('id', page.inputs.vslPageId).eq('user_id', uid).maybeSingle() : { data: null };
           const address = page.inputs?.ctaUrl || vsl?.published_url;
@@ -387,6 +429,7 @@ export async function POST(request: Request) {
         const { data: vsl } = bridge?.inputs?.vslPageId ? await db.from('pages').select('*').eq('id', bridge.inputs.vslPageId).eq('user_id', uid).maybeSingle() : { data: null };
         if (!bridge || !vsl) return bad('Ligue uma página da VSL a esta bridge antes de publicar as duas.');
         for (const p of [bridge, vsl]) if (p.status !== 'pronta' || !p.html) return bad(`A página "${p.name}" ainda não está pronta.`);
+        for (const p of [bridge, vsl]) if (needsLogo(p.html) && !p.inputs?.portal) return bad(`Falta o nome da logo da página "${p.name}".`);
         if (!needsVsl(bridge.html)) return bad('O botão desta bridge tem um endereço fixo no HTML. Ligue a VSL de novo na parte Funil.');
         const site = (await listSites(token)).find(s => s.domain === body.domain);
         if (!site) return bad('Esse domínio não está na sua Hostinger.');
@@ -399,10 +442,10 @@ export async function POST(request: Request) {
         }
         // Primeiro a VSL: a bridge nunca entra no ar apontando para um endereço vazio.
         const copyImages = body.copyImages !== false;
-        const outVsl = await publishPage({ db, uid, token, site, page: vsl, folder: vslFolder, html: vsl.html, copyImages });
+        const outVsl = await publishPage({ db, uid, token, site, page: vsl, folder: vslFolder, html: resolveLogo(vsl.html, vsl.inputs?.portal || ''), copyImages });
         const stale = await vslMoved(db, uid, vsl, outVsl.url, bridge.id);
         try {
-          const outBridge = await publishPage({ db, uid, token, site, page: bridge, folder, html: resolveVsl(bridge.html, outVsl.url), copyImages });
+          const outBridge = await publishPage({ db, uid, token, site, page: bridge, folder, html: resolveVsl(resolveLogo(bridge.html, bridge.inputs?.portal || ''), outVsl.url), copyImages });
           return NextResponse.json({ bridge: outBridge, vsl: outVsl, staleBridges: stale });
         } catch (e: any) { return bad(`A VSL subiu (${outVsl.url}), mas a bridge não: ${e?.message || e}`, 502); }
       }
@@ -415,8 +458,8 @@ export async function POST(request: Request) {
 }
 
 /** Na bridge, o formulário não leva os campos da VSL (o player iria parar dentro da bridge). */
-const bridgeInputs = ({ vturb, ctaMode, pitchTime, advertorialUrl, producerUrl, checkout2, checkout3, checkout6, bridgePageId, otoUrl, vslMode, vslTemplate, vslName, ...rest }: any) => rest;
-const vslInputs = ({ ctaUrl, otoUrl, vslMode, vslTemplate, vslName, vslPageId, ...rest }: any) => rest;
+const bridgeInputs = ({ vturb, ctaMode, pitchTime, advertorialUrl, producerUrl, checkout2, checkout3, checkout6, bridgePageId, otoUrl, headline, ...rest }: any) => rest;
+const vslInputs = ({ ctaUrl, otoUrl, vslPageId, ...rest }: any) => rest;
 
 async function bridgesOf(db: any, uid: string, vslId: string): Promise<any[]> {
   const { data } = await db.from('pages').select('id, name, inputs, published_url').eq('user_id', uid).eq('inputs->>vslPageId', vslId);
@@ -437,9 +480,9 @@ async function linkPages(db: any, uid: string, bridgeId: string, vslId: string, 
     html = r.html;
   }
   // O link informado continua valendo, a não ser que a VSL já tenha endereço ou a bridge apontasse para outra VSL.
-  const swapped = bridge.inputs?.vslPageId && bridge.inputs.vslPageId !== vslId;
+  const swapped = !bridge.inputs?.flow && bridge.inputs?.vslPageId && bridge.inputs.vslPageId !== vslId;
   const ctaUrl = vsl.published_url || swapped ? '' : from || bridge.inputs?.ctaUrl || '';
-  const { error } = await db.from('pages').update({ html, inputs: { ...(bridge.inputs || {}), vslPageId: vslId, ctaUrl }, updated_at: new Date().toISOString() }).eq('id', bridgeId);
+  const { error } = await db.from('pages').update({ html, inputs: { ...(bridge.inputs || {}), vslPageId: vslId, vslSkip: false, ctaUrl }, updated_at: new Date().toISOString() }).eq('id', bridgeId);
   if (error) throw new Error(error.message);
   return { ok: true };
 }
@@ -502,6 +545,33 @@ async function publishPage({ db, uid, token, site, page, folder, html: source, c
   return { url, images: files.length - 1, skipped: skipped.length };
 }
 
+/** Escreve a página e guarda o resultado na linha dela. */
+async function writeRow({ id, ...job }: { db: any; uid: string; id: string; t: Template; skills: Template[]; lang: string; model: string; inputs: any }) {
+  try {
+    const out = await writePage(job);
+    await job.db.from('pages').update({ ...out, status: 'pronta', updated_at: new Date().toISOString() }).eq('id', id);
+    return out;
+  } catch (e: any) {
+    await job.db.from('pages').update({ status: 'erro', notes: `A IA não conseguiu escrever a página: ${e?.message || e}`, updated_at: new Date().toISOString() }).eq('id', id);
+    return null;
+  }
+}
+
+/** Ajuste pontual: a IA devolve só os trechos trocados, então scripts, player e layout ficam intactos. */
+async function reviseHtml({ uid, model, html, request }: { uid: string; model: string; html: string; request: string }) {
+  const visible = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '<!-- script -->');
+  const res = await askText({
+    fn: 'paginas', userId: uid, models: [model, fallbackFor(model)], maxTokens: 16000, temperature: 0.6,
+    system: `${BUILT_IN.find(t => t.key === 'skill-master-copywriter')!.instructions.slice(0, 20000)}\n\n---\n\n${REVISE_FORMAT}`,
+    user: `Pedido do usuário: ${request}\n\nHTML da página:\n\n${visible}`,
+  });
+  const r = applyEdits(html, res.text);
+  if (!r.done) throw new Error('a IA não indicou trechos que existam na página. Escreva o pedido de outro jeito ou use "Escrever outra versão".');
+  for (const mark of [VSL_TOKEN, LOGO_TOKEN]) if (html.includes(mark) && !r.html.includes(mark)) throw new Error('a mudança tiraria o link dos botões ou o nome da logo.');
+  const missed = r.missed ? ` ${r.missed} não foram encontrados na página e ficaram de fora.` : '';
+  return { html: r.html, notes: `${r.notes}\n\nTrechos trocados: ${r.done}.${missed}`.trim(), model: res.model, cost_usd: res.cost };
+}
+
 /** Monta o pedido, chama a IA e devolve a página pronta (com VTurb e Autometrics). */
 async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any; uid: string; t: Template; skills: Template[]; lang: string; model: string; inputs: any }) {
     // Página do produtor: texto e fotos reais para a IA (potes, preços).
@@ -517,7 +587,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
     let bridge = '';
     if (inputs.bridgePageId) {
       const { data } = await db.from('pages').select('name, html').eq('id', inputs.bridgePageId).eq('user_id', uid).maybeSingle();
-      if (data?.html) bridge = `\n\n### Bridge page que leva a esta página (${data.name}) — continue o gancho e use a mesma paleta\n\`\`\`html\n${resolveVsl(removeTrackers(data.html, ['flowtracking']), '#').slice(0, 30000)}\n\`\`\``;
+      if (data?.html) bridge = `\n\n### Bridge page que leva a esta página (${data.name}), com a copy já aprovada pelo usuário — continue o gancho e use a mesma paleta\n\`\`\`html\n${resolveLogo(resolveVsl(removeTrackers(data.html, ['flowtracking']), '#'), inputs.portal || '').slice(0, 30000)}\n\`\`\``;
     }
     // VSL que já existe (para a bridge falar do mesmo assunto, com as mesmas cores).
     if (inputs.vslPageId) {
@@ -528,7 +598,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
         bridge = `\n\n### Página da VSL que esta bridge abre (${data.name}) — prepare o leitor para ela: mesmo mecanismo, mesma promessa e mesma paleta, sem repetir o título nem entregar a resposta do vídeo\nTexto: ${text}\n\nCSS:\n${css}`;
       }
     }
-    const token = t.kind === 'bridge' && !!inputs.vslPageId;
+    const token = t.kind === 'bridge';
 
     const field = (label: string, v: any) => (v && String(v).trim() ? `- ${label}: ${String(v).trim()}` : '');
     const user = [
@@ -537,7 +607,8 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       '### Dados do formulário',
       field('Nicho / condição', inputs.niche),
       field('Produto', inputs.product),
-      field('Nome da logo (nome do site: escreva exatamente assim no cabeçalho, no rodapé e onde citar o site)', inputs.portal),
+      field('Nome da logo (nome do site: escreva exatamente assim no cabeçalho, no rodapé e onde citar o site)', token ? `${LOGO_TOKEN} (escreva exatamente assim, inteiro e num elemento só; o sistema troca pelo nome)` : inputs.portal),
+      field('Título principal da página (h1): use EXATAMENTE este texto, sem mudar nada', t.kind === 'vsl' ? inputs.headline : ''),
       field('Domínio do site (só referência; não invente links com ele)', inputs.domain),
       field('País / público', inputs.audience),
       field('Cluster semântico — DOR (sintoma, medo)', inputs.pain),
@@ -574,7 +645,10 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       html = html.split('{{VTURB_EMBED}}').join('<!-- cole aqui o código do player da VTurb -->');
       vturbNote = '\n\nAviso: falta o código da VTurb. O lugar do player está marcado no HTML.';
     }
-    if (token && !needsVsl(html)) vturbNote += '\n\nAviso: a IA não ligou os botões à página da VSL. Abra o HTML e coloque {{URL_DA_VSL}} no href dos botões, ou gere de novo.';
+    if (token && !needsVsl(html)) vturbNote += '\n\nAviso: a IA não deixou os botões prontos para o link. Peça "Escrever outra versão" ou coloque {{URL_DA_VSL}} no href dos botões, na parte HTML.';
+    if (token && !needsLogo(html)) vturbNote += '\n\nAviso: a IA não marcou o lugar da logo. Peça "Escrever outra versão" ou coloque {{NOME_DA_LOGO}} no cabeçalho, na parte HTML.';
+    const plain = (x: string) => x.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&(?:#39|rsquo|lsquo);|[’‘]/g, "'").replace(/&(?:quot|ldquo|rdquo);|[“”]/g, '"').replace(/\s+/g, ' ').toLowerCase();
+    if (t.kind === 'vsl' && inputs.headline && !plain(html).includes(plain(inputs.headline).trim())) vturbNote += '\n\nAviso: a IA mudou a headline que você pediu. Confira o título da página.';
     html = injectAutometrics(injectFlow(html, inputs.flowScript), uid, appUrl());
     const cut = res.finish === 'length' ? '\n\nAviso: a resposta bateu no limite de tamanho e pode ter vindo cortada no fim. Confira o rodapé ou gere de novo.' : '';
     const fellBack = res.model !== model ? `\n\nA IA escolhida (${model}) falhou; a página foi escrita pela reserva (${res.model}).` : '';

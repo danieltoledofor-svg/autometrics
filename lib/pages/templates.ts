@@ -104,4 +104,12 @@ export function systemPrompt(t: Template, skills: Template[], lang: string) {
   ].join('\n');
 }
 
+export const REVISE_FORMAT = [
+  'A página já está pronta. Faça SÓ o que o usuário pediu, no idioma da página e no mesmo tom. Não faça perguntas.',
+  'Comece com uma frase curta em português dizendo o que mudou. Depois, para cada trecho, escreva exatamente:',
+  '===TROCAR===', '(trecho copiado do HTML, idêntico, curto e que apareça uma vez só; inclua as tags quando precisar)', '===POR===', '(trecho novo)', '===FIM===',
+  'Troque o mínimo necessário: não reescreva seções que o pedido não cita. Nunca mexa em scripts, no player da VTurb, em {{URL_DA_VSL}} nem em {{NOME_DA_LOGO}}.',
+  'Sem promessa de cura, sem nome de remédio, sem celebridade ou médico famoso, sem depoimento ou número inventado, mesmo que o pedido leve a isso; nesse caso, explique na frase inicial.',
+].join('\n');
+
 export const AUDIT_FORMAT = 'Responda em português, em markdown curto: nota de 0 a 10, os erros mais graves primeiro (com o trecho da página), e para cada um a correção pronta para colar. Termine com 3 ganchos alternativos (dor, curiosidade, quebra de padrão).';

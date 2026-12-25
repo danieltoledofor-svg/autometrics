@@ -169,6 +169,26 @@ export function injectFlow(html: string, raw?: string | null): string {
   return `${code}\n${out}`;
 }
 
+/** Aplica as trocas pedidas à IA. Trecho que não existe, que se repete ou que mexe em script/player fica de fora. */
+export function applyEdits(html: string, answer: string): { html: string; done: number; missed: number; notes: string } {
+  const text = answer.replace(/\r/g, '');
+  const re = /===TROCAR===\n?([\s\S]*?)\n?===POR===\n?([\s\S]*?)\n?===FIM===/g;
+  const notes = text.split('===TROCAR===')[0].trim().slice(0, 1500);
+  const guarded = /<\/?script\b|vturb/i;
+  let out = html, done = 0, missed = 0, m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const from = m[1].trim(), to = m[2].trim();
+    if (!from || guarded.test(from) || guarded.test(to)) { missed++; continue; }
+    // Espaços e quebras de linha podem vir diferentes; o resto tem de ser idêntico.
+    const loose = new RegExp(from.split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'g');
+    const hits = [...out.matchAll(loose)];
+    if (hits.length !== 1) { missed++; continue; }
+    out = out.slice(0, hits[0].index!) + to + out.slice(hits[0].index! + hits[0][0].length);
+    done++;
+  }
+  return { html: out, done, missed, notes };
+}
+
 // ── Leitura para o formulário ────────────────────────────────────────────────
 
 const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');

@@ -1,22 +1,19 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, CloudUpload, Copy, Download, ExternalLink, Loader2, Monitor, Save, Smartphone, Trash2, Wand2 } from 'lucide-react';
-import { cleanDomain, folderSlug as slug, needsVsl, resolveVsl } from '@/lib/pages/funnel';
-import { removeTrackers } from '@/lib/pages/html';
+import { ArrowLeft, CloudUpload, Copy, Download, ExternalLink, Check, Loader2, Save, Trash2, Wand2 } from 'lucide-react';
+import { cleanDomain, folderSlug as slug, needsLogo, needsVsl, resolveLogo, resolveVsl } from '@/lib/pages/funnel';
+import { Ajuste, EtapaDados, Etapas, EtapaVsl, Previa, stepsDone } from './Etapas';
 import { Funil, CopyHtml, pickSite, saveFile } from './Funil';
 import { api, cls, ErrorBox, Seg, post, usd, when, KIND_LABEL, Field, Text, areaCls, Notice } from './shared';
 
-/** Prévia sem os scripts do Autometrics e da FlowTracking: abrir a prévia não pode virar visita. */
-const previewHtml = (html: string) => removeTrackers(resolveVsl(html, '#'), ['flowtracking']).replace(/<script\b[^>]*\/am\.js[^>]*>\s*<\/script\s*>/gi, '');
-
-export function Editor({ id, models, pages, hosting, onBack, onChanged, onOpen, onCreate }: { id: string; models: any[]; pages: any[]; hosting: boolean; onBack: () => void; onChanged: () => void; onOpen: (id: string) => void; onCreate: (start: { kind: 'bridge' | 'vsl'; from: string }) => void }) {
+export function Editor({ id, models, templates, pages, hosting, onBack, onChanged, onOpen, onCreate }: { id: string; models: any[]; templates: any[]; pages: any[]; hosting: boolean; onBack: () => void; onChanged: () => void; onOpen: (id: string) => void; onCreate: (start: { kind: 'bridge' | 'vsl'; from: string }) => void }) {
   const [page, setPage] = useState<any>(null);
   const [funnel, setFunnel] = useState<{ vsl: any; bridges: any[]; vslAddress: string }>({ vsl: null, bridges: [], vslAddress: '' });
   const [html, setHtml] = useState('');
   const [name, setName] = useState('');
   const [view, setView] = useState<'previa' | 'html' | 'auditoria' | 'funil' | 'publicar'>('previa');
-  const [width, setWidth] = useState<'pc' | 'cel'>('pc');
+  const [chosenStep, setChosenStep] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [audit, setAudit] = useState<any>(null);
@@ -33,17 +30,15 @@ export function Editor({ id, models, pages, hosting, onBack, onChanged, onOpen, 
     return body.page;
   }, [id]);
 
+  useEffect(() => { load(); }, [load]);
+  // Enquanto a IA escreve, a tela acompanha; quando termina, a lista de páginas é atualizada.
+  const status = page?.status;
   useEffect(() => {
-    let stop = false;
-    let timer: any;
-    const tick = async () => {
-      const p = await load();
-      if (!stop && p?.status === 'gerando') timer = setTimeout(tick, 5000);
-      else if (p) onChanged();
-    };
-    tick();
-    return () => { stop = true; clearTimeout(timer); };
-  }, [load, onChanged]);
+    if (!status) return;
+    if (status !== 'gerando') { onChanged(); return; }
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [status, load, onChanged]);
 
   const dirty = page && (html !== page.html || name !== page.name);
   const save = async () => {
@@ -75,14 +70,32 @@ export function Editor({ id, models, pages, hosting, onBack, onChanged, onOpen, 
   };
   // Na bridge ligada, o HTML sai com o endereço da VSL; sem endereço ainda, a parte Funil resolve.
   const output = () => {
-    if (!needsVsl(html)) return html;
-    if (funnel.vslAddress) return resolveVsl(html, funnel.vslAddress);
+    if (needsLogo(html) && !page.inputs?.portal) { setError('Falta o nome da logo. Preencha na etapa Dados da página.'); return null; }
+    const out = resolveLogo(html, page.inputs?.portal || '');
+    if (!needsVsl(out)) return out;
+    if (funnel.vslAddress) return resolveVsl(out, funnel.vslAddress);
     setView('funil');
     setError('A página da VSL ainda não tem endereço. Preencha o domínio aqui embaixo e use os botões desta parte.');
     return null;
   };
   const download = () => { const out = output(); if (out !== null) saveFile(`${slug(name) || 'pagina'}.html`, out); };
   const hasFunnel = ['bridge', 'clone', 'vsl'].includes(page?.kind);
+  const prepare = async () => (dirty ? save() : true);
+
+  // Bridge criada por etapas: abre na primeira que falta.
+  const flow = page?.kind === 'bridge' && !!page.inputs?.flow;
+  const done = flow ? stepsDone(page, funnel.vsl) : [];
+  const step = flow ? chosenStep || [1, 2, 3].find(n => !done.includes(n)) || 4 : 0;
+  const go = (n: number) => { setError(''); setView('previa'); setChosenStep(n); window.scrollTo({ top: 0 }); };
+  const show = !flow || step === 1 ? view : '';
+  const approve = async () => {
+    setBusy('approve'); setError('');
+    if (await prepare()) {
+      const { ok, body } = await post({ action: 'step', step: 'copy', id });
+      if (!ok) setError(body.error || 'Não foi possível aprovar.'); else { await load(); go(2); }
+    }
+    setBusy('');
+  };
 
   if (!page) return <div className="grid gap-3"><button onClick={onBack} className={`${cls.btn} ${cls.quiet} w-fit`}><ArrowLeft size={16} aria-hidden="true" /> Voltar</button><ErrorBox text={error} />{!error && <Loader2 className="animate-spin text-ink-subtle" aria-label="Carregando" />}</div>;
 
@@ -95,12 +108,13 @@ export function Editor({ id, models, pages, hosting, onBack, onChanged, onOpen, 
         {page.model && <span className={cls.help}>{page.model} · {usd(page.cost_usd)}</span>}
       </div>
 
-      {page.status === 'gerando' && <Notice><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" aria-hidden="true" /> {page.notes?.startsWith('Na fila') ? page.notes : `A IA está escrevendo a página (${page.model}). Isso leva de 1 a 4 minutos;`} Esta tela atualiza sozinha.</span></Notice>}
-      {page.status === 'erro' && <Notice tone="warn">{page.notes}</Notice>}
-      {page.kind === 'bridge' && funnel.vsl?.status === 'gerando' && <Notice>{page.status === 'gerando' ? 'Depois da bridge, a IA escreve' : 'A IA está escrevendo'} a página da VSL ligada: <strong>{funnel.vsl.name}</strong>.</Notice>}
+      {flow && <Etapas current={step} done={done} onGo={page.status === 'pronta' ? go : undefined} />}
+
+      {page.status === 'gerando' && <Notice><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" aria-hidden="true" /> A IA está escrevendo {page.html ? 'a mudança' : 'a página'} ({page.model}). Isso leva de 1 a 4 minutos. Esta tela atualiza sozinha.</span></Notice>}
+      {page.status === 'erro' && <><Notice tone="warn">{page.notes}</Notice>{page.template_key && <Ajuste page={page} reload={load} />}</>}
       {page.published_url && <Notice tone="ok">Publicada em <a href={page.published_url} target="_blank" rel="noopener noreferrer" className="underline font-medium">{page.published_url}</a> · {when(page.published_at)}</Notice>}
-      {page.status === 'pronta' && page.notes && (
-        <details className={`${cls.card} p-4`}>
+      {page.status === 'pronta' && page.notes && (!flow || step === 1) && (
+        <details open={flow && !page.inputs?.copyOk} className={`${cls.card} p-4`}>
           <summary className="text-[13px] font-medium text-ink cursor-pointer">Notas da IA: cluster, ganchos e avisos</summary>
           <pre className="mt-3 whitespace-pre-wrap text-[13px] text-ink-muted font-sans leading-relaxed">{page.notes}</pre>
         </details>
@@ -109,37 +123,31 @@ export function Editor({ id, models, pages, hosting, onBack, onChanged, onOpen, 
 
       {page.status !== 'gerando' && page.html && <>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Seg label="Parte" value={view} onChange={setView} options={[{ key: 'previa', label: 'Prévia' }, { key: 'html', label: 'HTML' }, { key: 'auditoria', label: 'Auditar copy' }, ...(hasFunnel ? [{ key: 'funil' as const, label: 'Funil' }] : []), { key: 'publicar', label: 'Publicar' }]} />
+          {show ? <Seg label="Parte" value={view} onChange={setView} options={[{ key: 'previa', label: 'Prévia' }, { key: 'html', label: 'HTML' }, { key: 'auditoria', label: 'Auditar copy' }, ...(hasFunnel && !flow ? [{ key: 'funil' as const, label: 'Funil' }] : []), ...(flow ? [] : [{ key: 'publicar' as const, label: 'Publicar' }])]} /> : <span />}
           <div className="flex flex-wrap gap-2">
             {dirty && <button onClick={save} disabled={saving} className={`${cls.btn} ${cls.primary}`}>{saving ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Salvar</button>}
-            <CopyHtml html={output} />
-            <button onClick={download} className={`${cls.btn} ${cls.secondary}`}><Download size={15} aria-hidden="true" /> Baixar .html</button>
+            {flow && step === 1 && <button onClick={approve} disabled={busy !== ''} className={`${cls.btn} ${cls.primary}`}>{busy === 'approve' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {page.inputs?.copyOk ? 'Seguir para os dados' : 'Aprovar a copy'}</button>}
+            {(!flow || step === 4) && <><CopyHtml html={output} />
+            <button onClick={download} className={`${cls.btn} ${cls.secondary}`}><Download size={15} aria-hidden="true" /> Baixar .html</button></>}
             <button onClick={duplicate} className={`${cls.btn} ${cls.secondary}`}><Copy size={15} aria-hidden="true" /> Duplicar</button>
             <button onClick={remove} className={`${cls.btn} ${cls.quiet} hover:text-neg`}><Trash2 size={15} aria-hidden="true" /> Apagar</button>
           </div>
         </div>
 
-        {view === 'previa' && (
-          <div className="grid gap-2">
-            <div className="flex items-center gap-2">
-              <Seg label="Tamanho da prévia" value={width} onChange={setWidth} options={[{ key: 'pc', label: 'Computador' }, { key: 'cel', label: 'Celular' }]} />
-              {width === 'pc' ? <Monitor size={16} className="text-ink-subtle" aria-hidden="true" /> : <Smartphone size={16} className="text-ink-subtle" aria-hidden="true" />}
-              <span className={cls.help}>A prévia não conta como visita no rastreamento.</span>
-            </div>
-            <div className="rounded-xl border border-line bg-white overflow-hidden mx-auto w-full" style={{ maxWidth: width === 'cel' ? 400 : undefined }}>
-              <iframe title="Prévia da página" srcDoc={previewHtml(html)} sandbox="allow-scripts allow-popups" className="w-full h-[75vh] bg-white" />
-            </div>
-          </div>
-        )}
+        {show === 'previa' && <>
+          {flow && step === 1 && page.inputs?.copyOk && <Notice tone="ok">Copy aprovada. Se mudar alguma coisa com a IA, aprove de novo.</Notice>}
+          <Previa html={html} portal={page.inputs?.portal || ''} />
+          {page.model && page.template_key && <Ajuste page={page} prepare={prepare} reload={load} />}
+        </>}
 
-        {view === 'html' && (
+        {show === 'html' && (
           <div className="grid gap-2">
-            <p className={cls.help}>Edite e salve. O script do Autometrics é conferido de novo ao salvar (fica sempre um só, com o seu código).{needsVsl(html) ? ' A marca {{URL_DA_VSL}} vira o endereço da página da VSL ao publicar, baixar ou copiar.' : ''}</p>
+            <p className={cls.help}>Edite e salve. O script do Autometrics é conferido de novo ao salvar (fica sempre um só, com o seu código).{needsVsl(html) ? ' As marcas {{NOME_DA_LOGO}} e {{URL_DA_VSL}} viram o nome da logo e o link dos botões ao publicar, baixar ou copiar.' : ''}</p>
             <textarea value={html} onChange={e => setHtml(e.target.value)} spellCheck={false} className={`${areaCls} h-[70vh] text-[12px]`} aria-label="HTML da página" />
           </div>
         )}
 
-        {view === 'auditoria' && (
+        {show === 'auditoria' && (
           <div className={`${cls.card} p-4 grid gap-3`}>
             <p className={cls.help}>A IA lê a copy com a sua skill de auditoria (escorregador invisível) e a Master Copywriter, dá nota, aponta os erros e entrega as correções.</p>
             <div className="flex flex-wrap items-center gap-2">
@@ -153,9 +161,11 @@ export function Editor({ id, models, pages, hosting, onBack, onChanged, onOpen, 
           </div>
         )}
 
-        {view === 'funil' && <Funil page={page} html={html} {...funnel} pages={pages} hosting={hosting} prepare={async () => (dirty ? save() : true)} reload={load} onOpen={onOpen} onCreate={onCreate} />}
+        {flow && page.status === 'pronta' && step === 2 && <EtapaDados page={page} vsl={funnel.vsl} prepare={prepare} reload={load} onDone={() => go(3)} />}
+        {flow && page.status === 'pronta' && step === 3 && <EtapaVsl page={page} vsl={funnel.vsl} pages={pages} templates={templates} models={models} prepare={prepare} reload={load} onOpen={onOpen} onDone={() => go(4)} />}
+        {(show === 'funil' || (flow && step === 4 && funnel.vsl)) && <Funil page={page} html={resolveLogo(html, page.inputs?.portal || '')} {...funnel} pages={pages} hosting={hosting} prepare={prepare} reload={load} onOpen={onOpen} onCreate={s => (flow ? go(3) : onCreate(s))} />}
 
-        {view === 'publicar' && <Publish page={page} name={name} dirty={!!dirty} save={save} onDone={async () => { await load(); onChanged(); }} />}
+        {(show === 'publicar' || (flow && step === 4 && !funnel.vsl)) && <Publish page={page} name={name} dirty={!!dirty} save={save} onDone={async () => { await load(); onChanged(); }} />}
       </>}
     </div>
   );
