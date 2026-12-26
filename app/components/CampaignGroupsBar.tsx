@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from 'react';
-import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, Minus, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
   MAIN_BLOCK, MAIN_BLOCK_NAME, blockOf, matchesGroup, parseTerms,
   type CampaignGroup, type CampaignGroupsState,
@@ -42,6 +42,11 @@ export function CampaignGroupsBar({ groups, onChange, campaignNames, isDark, tok
     const g = { id: '', name: '', terms: parseTerms(draft.terms) };
     return g.terms.length ? campaignNames.filter(n => matchesGroup(n, g)).length : 0;
   }, [draft, campaignNames]);
+
+  // "Todos": com tudo marcado, desmarca tudo; em qualquer outro caso, marca tudo.
+  const allOn = groups.hidden.length === 0;
+  const allOff = groups.hidden.length === groups.list.length + 1;
+  const toggleAll = () => onChange({ ...groups, hidden: allOn ? [MAIN_BLOCK, ...groups.list.map(g => g.id)] : [] });
 
   const save = () => {
     if (!draft) return;
@@ -91,6 +96,17 @@ export function CampaignGroupsBar({ groups, onChange, campaignNames, isDark, tok
     <>
       <div className={`flex items-center gap-2 flex-wrap p-2 rounded-xl border mb-3 ${card}`}>
         <span className={tokens ? `text-xs font-medium px-1 ${muted}` : `text-[11px] font-bold uppercase tracking-wide px-1 ${muted}`}>Grupos</span>
+        {groups.list.length > 0 && (
+          <button type="button" onClick={toggleAll} aria-pressed={allOn ? true : allOff ? false : 'mixed'}
+            title={allOn ? 'Desmarcar todos os grupos' : 'Marcar todos os grupos'}
+            className={`inline-flex items-center gap-1.5 pl-2.5 pr-2 py-1.5 rounded-lg border text-xs ${weight} transition-colors ${allOn ? chipOn : chipOff}`}>
+            {allOn || allOff
+              ? <Check size={12} aria-hidden="true" className={allOn ? '' : 'opacity-0'} />
+              : <Minus size={12} aria-hidden="true" />}
+            <span>Todos</span>
+            <span className="opacity-60 font-medium tabular-nums">{campaignNames.length}</span>
+          </button>
+        )}
         {groups.list.length > 0 && chip(MAIN_BLOCK, MAIN_BLOCK_NAME, !groups.hidden.includes(MAIN_BLOCK), () => onChange({ ...groups, hidden: toggle(groups.hidden, MAIN_BLOCK) }))}
         {groups.list.map(g => chip(g.id, g.name, !groups.hidden.includes(g.id), () => onChange({ ...groups, hidden: toggle(groups.hidden, g.id) }), g))}
         {groups.list.length === 0 && <span className={`text-xs ${muted}`}>Separe as campanhas pelo que está escrito no nome.</span>}
