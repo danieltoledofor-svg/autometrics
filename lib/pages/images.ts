@@ -91,6 +91,46 @@ function swapImage(html: string, from: string, i: PageImage): string {
   return out;
 }
 
+/** Junta CSS ao style de uma tag de abertura. */
+const addStyle = (tag: string, css: string) => {
+  const old = /(\sstyle\s*=\s*)(["'])([\s\S]*?)\2/i;
+  return old.test(tag) ? tag.replace(old, (_m, a, q, v) => `${a}${q}${v.trim() ? v.replace(/;?\s*$/, ';') : ''}${css}${q}`) : tag.replace(/\s*\/?>$/, ` style="${css}">`);
+};
+const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i;
+const textOf = (m: string) => m.replace(/<[^>]*>/g, '').replace(/\s+/g, '');
+/**
+ * O bloco da capa costuma ter outro dentro, com fundo próprio (preto), que
+ * cobriria a imagem. Tira o fundo de cada bloco interno que embrulha todo o
+ * texto da capa; etiqueta, título e botão de play ficam como estão.
+ */
+function clearInside(html: string, at: number): string {
+  const m = masked(html);
+  const found: { start: number; open: number }[] = [];
+  let start = at;
+  for (;;) {
+    const tag = /^<([a-z][\w-]*)/i.exec(m.slice(start, start + 40))?.[1];
+    const end = tag ? elementEnd(m, start, tag) : -1;
+    if (end < 0) break;
+    let pos = m.indexOf('>', start) + 1;
+    const all = textOf(m.slice(pos, end));
+    const kids: { start: number; open: number; end: number }[] = [];
+    while (pos < end) {
+      const k = /<([a-z][\w-]*)\b[^>]*>/i.exec(m.slice(pos, end));
+      if (!k) break;
+      const s = pos + k.index, open = s + k[0].length;
+      const e = VOID.test(k[1]) || k[0].endsWith('/>') ? open : elementEnd(m, s, k[1]);
+      if (e < 0) break;
+      kids.push({ start: s, open, end: e });
+      pos = e;
+    }
+    const wrap = kids.find(k => all && textOf(m.slice(k.start, k.end)) === all && /<[a-z]/i.test(m.slice(k.open, k.end)));
+    if (!wrap) break;
+    found.push(wrap);
+    start = wrap.start;
+  }
+  return found.reverse().reduce((out, k) => out.slice(0, k.start) + addStyle(out.slice(k.start, k.open), 'background:transparent!important') + out.slice(k.open), html);
+}
+
 /** Põe as imagens na página. `guide` desenha os lugares vazios, só para a prévia da etapa de imagens. */
 export function resolveImages(html: string, images?: PageImage[] | null, guide = false): string {
   let out = html;
@@ -99,9 +139,10 @@ export function resolveImages(html: string, images?: PageImage[] | null, guide =
     if (i.mode === 'fundo') {
       if (!i.url && !guide) return;
       const css = i.url ? `background:linear-gradient(rgba(0,0,0,.3),rgba(0,0,0,.3)),url(${encodeURI(decodeURI(i.url))}) center/cover no-repeat` : 'outline:3px dashed #5e6ad2;outline-offset:-3px';
-      out = out.replace(bgTag(i.id), t => (/\sstyle\s*=\s*"/i.test(t) ? t.replace(/(\sstyle\s*=\s*")([^"]*)"/i, (_m, a, v) => `${a}${v.replace(/;?\s*$/, ';')}${css}"`)
-        : /\sstyle\s*=\s*'/i.test(t) ? t.replace(/(\sstyle\s*=\s*')([^']*)'/i, (_m, a, v) => `${a}${v.replace(/;?\s*$/, ';')}${css}'`)
-          : t.replace(/\s*\/?>$/, ` style="${css}">`)));
+      const at = out.search(bgTag(i.id));
+      if (at < 0) return;
+      if (i.url) out = clearInside(out, at);
+      out = out.replace(bgTag(i.id), t => addStyle(t, css));
       return;
     }
     const box = !i.url && guide ? `<div style="margin:24px 0;aspect-ratio:${i.ratio.replace(':', '/')};border:2px dashed #5e6ad2;border-radius:8px;display:grid;place-items:center;font:600 15px sans-serif;color:#5e6ad2;background:#f3f4fd;text-align:center;padding:12px">Imagem ${n + 1}: ${esc(i.label)}</div>` : '';
