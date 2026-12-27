@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, Link2, Loader2, RefreshCw, Sparkles, Undo2, Wand2 } from 'lucide-react';
-import { SHARED_FIELDS, folderFromLink, fullTranscript, resolveLogo, resolveVsl, withDomain } from '@/lib/pages/funnel';
+import { SHARED_FIELDS, folderFromLink, folderSlug, fullTranscript, resolveLogo, resolveVsl, withDomain } from '@/lib/pages/funnel';
 import { removeTrackers } from '@/lib/pages/html';
 import { pending, withDecisions, type Decisions, type Rule } from '@/lib/pages/avoid';
 import { Restricoes } from './Restricoes';
@@ -99,6 +99,8 @@ export function EtapaDados({ page, vsl, prepare, reload, onDone }: { page: any; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (k: keyof typeof f) => (v: string) => setF(cur => ({ ...cur, [k]: v }));
+  const folder = page.folder || folderSlug(page.name);
+  const [inFolder, inside] = folderFromLink(f.ctaUrl).split('/');
   const save = async () => {
     setBusy(true); setError('');
     if (await prepare()) {
@@ -115,9 +117,9 @@ export function EtapaDados({ page, vsl, prepare, reload, onDone }: { page: any; 
         <p className={cls.help}>Entram na página já aprovada, sem mexer na copy e sem gastar com a IA.</p>
       </div>
       <div className="grid sm:grid-cols-2 gap-4">
-        <Field label="Domínio" help="Preenche a logo e o link dos botões. Você pode mudar os dois."><Text value={f.domain} onChange={v => setF(cur => withDomain(cur, v))} placeholder="Ex.: WholeSlimKitchen.com" /></Field>
+        <Field label="Domínio" help="Preenche a logo e o link dos botões. Você pode mudar os dois."><Text value={f.domain} onChange={v => setF(cur => withDomain(cur, v, folder))} placeholder="Ex.: WholeSlimKitchen.com" /></Field>
         <Field label="Nome da logo *" help="Aparece no topo da bridge e da VSL, escrito exatamente assim."><Text value={f.portal} onChange={set('portal')} placeholder="Ex.: WholeSlimKitchen" /></Field>
-        <Field label="Link dos botões *" wide help="É o endereço da página da VSL. Todos os botões da bridge abrem este link."><Text value={f.ctaUrl} onChange={set('ctaUrl')} placeholder="https://seudominio.com/vsl/" /></Field>
+        <Field label="Link dos botões *" wide help={inside ? `A bridge vai para a pasta /${inFolder}/ e a VSL fica dentro dela, em /${inFolder}/${inside}/.` : 'É o endereço da página da VSL. Para as duas ficarem juntas, use a pasta da bridge e depois a da VSL: /bridge/vsl/.'}><Text value={f.ctaUrl} onChange={set('ctaUrl')} placeholder="https://seudominio.com/bridge/vsl/" /></Field>
       </div>
       <FlowField value={f.flowScript} onChange={set('flowScript')} />
       <ErrorBox text={error} />

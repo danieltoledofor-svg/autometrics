@@ -31,6 +31,8 @@ export const resolveVsl = (html: string, address: string) => html.split(VSL_TOKE
 
 /** Mesma limpeza na tela e no servidor: o endereço mostrado tem de ser o publicado. */
 export const folderSlug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+/** Caminho com subpastas: bkgsoda/vsl. Cada parte passa pela mesma limpeza. */
+export const folderPath = (s: string) => s.split('/').map(folderSlug).filter(Boolean).join('/');
 export const cleanDomain = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 /** Nome do domínio sem a terminação, com as maiúsculas de quem digitou: WholeSlimKitchen.sbs → WholeSlimKitchen. */
 export function domainName(raw: string): string {
@@ -39,17 +41,27 @@ export function domainName(raw: string): string {
   const composed = parts.length > 2 && parts[parts.length - 1].length === 2 && /^(com|co|net|org)$/i.test(parts[parts.length - 2]);
   return parts[parts.length - (composed ? 3 : 2)];
 }
-/** Link padrão dos botões: a pasta /vsl/ do domínio. */
-export const defaultVslLink = (raw: string) => (domainName(raw) ? `https://${cleanDomain(raw)}/vsl/` : '');
+/** Link padrão dos botões: a pasta vsl dentro da pasta da bridge. */
+export const defaultVslLink = (raw: string, folder = '') => (domainName(raw) ? pageAddress(cleanDomain(raw), folder ? `${folder}/vsl` : 'vsl') : '');
 /** O domínio preenche a logo e o link dos botões, sem mexer no que foi digitado à mão. */
-export const withDomain = <T extends { domain: string; portal: string; ctaUrl: string }>(cur: T, v: string): T => ({
+export const withDomain = <T extends { domain: string; portal: string; ctaUrl: string }>(cur: T, v: string, folder = ''): T => ({
   ...cur, domain: v,
   portal: !cur.portal || cur.portal === domainName(cur.domain) ? domainName(v) : cur.portal,
-  ctaUrl: !cur.ctaUrl || cur.ctaUrl === defaultVslLink(cur.domain) ? defaultVslLink(v) : cur.ctaUrl,
+  ctaUrl: !cur.ctaUrl || cur.ctaUrl === defaultVslLink(cur.domain, folder) ? defaultVslLink(v, folder) : cur.ctaUrl,
 });
-/** Pasta que o link dos botões aponta (só quando é uma pasta simples: /vsl/). */
+/** Pasta que o link dos botões aponta: /vsl/ ou /bkgsoda/vsl/. Vazio quando não é uma pasta que a tela publica. */
 export function folderFromLink(link?: string | null): string {
-  try { const p = new URL(link || '').pathname.split('/').filter(Boolean); return p.length === 1 && !p[0].includes('.') ? folderSlug(p[0]) : ''; } catch { return ''; }
+  try { const p = new URL(link || '').pathname.split('/').filter(Boolean); return p.length <= 2 && !p.some(x => x.includes('.')) ? folderPath(p.join('/')) : ''; } catch { return ''; }
+}
+/**
+ * Pastas do funil: a VSL fica sempre dentro da pasta da bridge (bkgsoda/ e
+ * bkgsoda/vsl/). Vale o que já foi publicado assim, depois o link dos botões.
+ */
+export function funnelFolders(page: any, vsl: any): { folder: string; sub: string } {
+  const link = folderFromLink(page.inputs?.ctaUrl).split('/').filter(Boolean);
+  const folder = page.folder || (link.length === 2 ? link[0] : '') || folderSlug(page.name);
+  const inside = vsl?.folder?.startsWith(`${folder}/`) ? vsl.folder.slice(folder.length + 1) : '';
+  return { folder, sub: inside || (link.join('/') !== vsl?.folder && link.pop()) || 'vsl' };
 }
 export const linkDomain = (link?: string | null) => { try { return new URL(link || '').hostname; } catch { return ''; } };
 export const sameDomain = (a: string, b: string) => cleanDomain(a).replace(/^www\./, '') === cleanDomain(b).replace(/^www\./, '');

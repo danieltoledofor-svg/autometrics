@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CloudUpload, Copy, Download, ExternalLink, Check, Loader2, Save, Trash2 } from 'lucide-react';
-import { cleanDomain, folderSlug as slug, needsLogo, needsVsl, resolveVsl } from '@/lib/pages/funnel';
+import { cleanDomain, folderPath, folderSlug as slug, funnelFolders, needsLogo, needsVsl, resolveVsl } from '@/lib/pages/funnel';
 import { finishPage, resolveImages } from '@/lib/pages/images';
 import { countIn, visibleText, withDecisions, type Rule } from '@/lib/pages/avoid';
 import { Auditoria } from './Auditoria';
@@ -123,7 +123,7 @@ export function Editor({ id, models, imageModels, rules, templates, pages, hosti
           <div className="flex flex-wrap gap-2">
             {dirty && <button onClick={save} disabled={saving} className={`${cls.btn} ${cls.primary}`}>{saving ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Salvar</button>}
             {flow && step === 1 && <button onClick={approve} disabled={busy !== ''} className={`${cls.btn} ${cls.primary}`}>{busy === 'approve' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {page.inputs?.copyOk ? 'Seguir para as imagens' : 'Aprovar a copy'}</button>}
-            {(!flow || step === 5) && <><CopyHtml html={output} />
+            {(flow ? step === 5 && !funnel.vsl : view !== 'funil' || !funnel.vsl) && <><CopyHtml html={output} />
             <button onClick={download} className={`${cls.btn} ${cls.secondary}`}><Download size={15} aria-hidden="true" /> Baixar .html</button></>}
             <button onClick={duplicate} className={`${cls.btn} ${cls.secondary}`}><Copy size={15} aria-hidden="true" /> Duplicar</button>
             <button onClick={remove} className={`${cls.btn} ${cls.quiet} hover:text-neg`}><Trash2 size={15} aria-hidden="true" /> Apagar</button>
@@ -162,7 +162,7 @@ function Publish({ page, name, dirty, save, onDone }: { page: any; name: string;
   const [connected, setConnected] = useState(true);
   const wanted = page.domain || cleanDomain(page.inputs?.domain || '');
   const [domain, setDomain] = useState(wanted);
-  const [folder, setFolder] = useState(page.folder || page.inputs?.vslFolder || slug(name));
+  const [folder, setFolder] = useState(page.folder || page.inputs?.vslFolder || (page.kind === 'bridge' ? funnelFolders(page, null).folder : slug(name)));
   const [copyImages, setCopyImages] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -177,10 +177,11 @@ function Publish({ page, name, dirty, save, onDone }: { page: any; name: string;
     });
   }, [wanted]);
 
+  const cleanFolder = folderPath(folder);
   const run = async (confirmed = false) => {
     setBusy(true); setError(''); setDone(null);
     if (dirty && !(await save())) { setBusy(false); return; }
-    const { ok, body } = await post({ action: 'publish', id: page.id, domain, folder: slug(folder.replace(/\//g, '-')), copyImages, confirm: confirmed });
+    const { ok, body } = await post({ action: 'publish', id: page.id, domain, folder: cleanFolder, copyImages, confirm: confirmed });
     setBusy(false);
     if (!ok) { setError(body.error || 'Não foi possível publicar.'); return; }
     if (body.confirm) { if (confirm(body.confirm)) run(true); return; }
@@ -189,7 +190,6 @@ function Publish({ page, name, dirty, save, onDone }: { page: any; name: string;
   };
 
   if (!connected) return <Notice tone="warn">Ligue a Hostinger em <strong>Hostinger e custo</strong> para publicar direto daqui.</Notice>;
-  const cleanFolder = slug(folder.replace(/\//g, '-'));
   return (
     <div className={`${cls.card} p-4 grid gap-4`}>
       <div className="grid sm:grid-cols-2 gap-4">
@@ -199,7 +199,7 @@ function Publish({ page, name, dirty, save, onDone }: { page: any; name: string;
             {sites?.map(s => <option key={s.domain} value={s.domain}>{s.domain}{s.enabled ? '' : ' (suspenso)'}</option>)}
           </select>
         </Field>
-        <Field label="Pasta (vira o fim do endereço)" help={domain && cleanFolder ? `Endereço: https://${domain}/${cleanFolder}/` : sites && !domain && wanted ? `${wanted} não está na sua Hostinger. Escolha outro domínio.` : 'Use letras, números e hífen.'}>
+        <Field label="Pasta (vira o fim do endereço)" help={domain && cleanFolder ? `Endereço: https://${domain}/${cleanFolder}/` : sites && !domain && wanted ? `${wanted} não está na sua Hostinger. Escolha outro domínio.` : 'Use letras, números e hífen. Para uma pasta dentro da outra, use a barra: bridge/vsl.'}>
           <Text value={folder} onChange={setFolder} placeholder="nome-da-pagina" />
         </Field>
       </div>

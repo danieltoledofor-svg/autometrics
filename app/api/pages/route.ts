@@ -8,7 +8,7 @@ import {
   flowScript, injectFlow, applyEdits, findLinks, brandOf, applyReplacements, findImages, swapUrls, splitAiPage, producerDigest, hostOf, safeUrl,
 } from '@/lib/pages/html';
 import { listSites, uploadFiles, safePath, type HostingerSite } from '@/lib/pages/hostinger';
-import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, needsLogo, resolveLogo, LOGO_TOKEN, folderSlug, pageAddress } from '@/lib/pages/funnel';
+import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, needsLogo, resolveLogo, LOGO_TOKEN, folderFromLink, folderPath, folderSlug, pageAddress } from '@/lib/pages/funnel';
 import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, AUDIT_FORMAT, REVISE_FORMAT, fixRequest, LANGS, headlinesPrompt, readJson, type Template } from '@/lib/pages/templates';
 
 import { finishPage, hasPlace, imagePrompt, IMAGE_MODELS, IMAGES_PLAN, isBusy, numberBlocks, placeImages, RATIOS, removePlace, type PageImage, canMake, COMBINE, isCollage, MAX_REFS, MAX_REFS_PER_IMAGE, refsOf, type RefImage } from '@/lib/pages/images';
@@ -675,7 +675,7 @@ export async function POST(request: Request) {
         if (!page) return bad('Página não encontrada.', 404);
         const site = (await listSites(token)).find(s => s.domain === body.domain);
         if (!site) return bad('Esse domínio não está na sua Hostinger.');
-        const folder = safePath(folderSlug(String(body.folder || '')));
+        const folder = safePath(folderPath(String(body.folder || '')));
 
         if (needsLogo(page.html) && !page.inputs?.portal) return bad('Falta o nome da logo. Preencha na etapa Dados da página.');
         let html = finishPage(page.html, page.inputs);
@@ -703,9 +703,9 @@ export async function POST(request: Request) {
         if (!needsVsl(bridge.html)) return bad('O botão desta bridge tem um endereço fixo no HTML. Ligue a VSL de novo na parte Funil.');
         const site = (await listSites(token)).find(s => s.domain === body.domain);
         if (!site) return bad('Esse domínio não está na sua Hostinger.');
-        const folder = safePath(folderSlug(String(body.folder || '')));
-        const vslFolder = safePath(folderSlug(String(body.vslFolder || '')));
-        if (folder === vslFolder) return bad('Use pastas diferentes para a bridge e para a VSL.');
+        const folder = safePath(folderPath(String(body.folder || '')));
+        // A VSL fica sempre dentro da pasta da bridge: bkgsoda/ e bkgsoda/vsl/.
+        const vslFolder = safePath(`${folder}/${folderSlug(String(body.vslFolder || '')) || 'vsl'}`);
         if (!body.confirm) {
           const q = [await takenBy(db, uid, site.domain, folder, [bridge.id]), await takenBy(db, uid, site.domain, vslFolder, [vsl.id])].filter(Boolean).join('\n\n');
           if (q) return NextResponse.json({ confirm: q });
@@ -787,6 +787,8 @@ async function vslMoved(db: any, uid: string, vsl: any, url: string, except = ''
   const bare = (u?: string) => String(u || '').replace(/\/+$/, '');
   for (const b of await bridgesOf(db, uid, vsl.id)) {
     const before = b.inputs.ctaUrl || vsl.published_url;
+    // Publicada dentro da pasta de uma bridge: as outras ligadas guardam o link da própria pasta.
+    if (except && b.id !== except && folderFromLink(b.inputs.ctaUrl).includes('/')) continue;
     if (b.inputs.ctaUrl) await db.from('pages').update({ inputs: { ...b.inputs, ctaUrl: '' } }).eq('id', b.id);
     if (b.id !== except && b.published_url && bare(before) !== bare(url)) stale.push(b.name);
   }
