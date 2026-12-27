@@ -121,7 +121,7 @@ export default function PagesPage() {
                 { key: 'modelos', label: 'Modelos' },
                 { key: 'ajustes', label: 'Hostinger e custo' },
               ]} />
-              {view === 'criar' && <Criar meta={meta} start={start} onCreated={id => { setStart(null); load(); openPage(id); }} />}
+              {view === 'criar' && <Criar meta={meta} start={start} onCreated={id => { setStart(null); load(); openPage(id); }} onSettings={() => pick('ajustes')} />}
               {view === 'clonar' && <Clonador onCreated={id => { load(); openPage(id); }} />}
               {view === 'lista' && <Lista pages={meta.pages} onOpen={openPage} />}
               {view === 'modelos' && <Modelos templates={meta.templates} onChanged={load} />}

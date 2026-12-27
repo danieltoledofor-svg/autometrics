@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Loader2, Plug, RefreshCw } from 'lucide-react';
 import { api, cls, ErrorBox, post, usd, when, Field, Text, Notice } from './shared';
+import { ChaveAssembly } from './Transcricao';
 import { Kpi } from '@/app/termos-de-pesquisa/ui';
 
 /** Hostinger (token da API) e o gasto da IA nas páginas, com o saldo do OpenRouter. */
@@ -62,6 +63,8 @@ export function Ajustes({ hosting, trackingTag, onChanged }: { hosting: any; tra
         )}
         <ErrorBox text={error} />
       </div>
+
+      <ChaveAssembly />
 
       <div className={`${cls.card} p-4 grid gap-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">

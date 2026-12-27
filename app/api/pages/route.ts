@@ -211,7 +211,7 @@ export async function POST(request: Request) {
             line('Pedido do usuário para estas headlines (tem prioridade)', body.request),
             avoid.length ? `\nJá foram criadas e não agradaram. Traga ideias novas:\n${avoid.join('\n')}` : '',
             bridge?.html ? `\nTexto da bridge que leva a esta página:\n${plainText(bridge.html).slice(0, 8000)}` : '',
-            inputs.transcript ? `\nTranscrição da VSL:\n${String(inputs.transcript).slice(0, 60000)}` : '',
+            inputs.transcript ? `\nTranscrição da VSL:\n${String(inputs.transcript).slice(0, 100000)}` : '',
           ].filter(Boolean).join('\n'),
         });
         const text = (v: any) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 600);
@@ -257,7 +257,7 @@ export async function POST(request: Request) {
         }
         const { data: row, error } = await db.from('pages').insert({
           user_id: uid, kind: t.kind, name, html: '', status: 'gerando', notes: `Escrevendo com ${model}…`, template_key: t.key, model,
-          inputs: { ...data, transcript: String(data.transcript || '').slice(0, 60000), comments: String(data.comments || '').slice(0, 15000) },
+          inputs: { ...data, transcript: String(data.transcript || '').slice(0, 100000), comments: String(data.comments || '').slice(0, 15000) },
         }).select('id').single();
         if (error) return bad(missingTable(error) ? MIGRATION : error.message, 409);
 
@@ -673,7 +673,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       field('Especialista / autoridade', inputs.expert),
       field('Player da VTurb', inputs.vturb ? 'o usuário enviou o código — use {{VTURB_EMBED}}' : ''),
       field('Observações', inputs.notes),
-      inputs.transcript ? `\n### Transcrição da VSL\n${String(inputs.transcript).slice(0, 60000)}` : '\n(Sem transcrição da VSL: use o nicho, o cluster e o ângulo.)',
+      inputs.transcript ? `\n### Transcrição da VSL\n${String(inputs.transcript).slice(0, 100000)}` : '\n(Sem transcrição da VSL: use o nicho, o cluster e o ângulo.)',
       inputs.comments ? `\n### Comentários reais do público\n${String(inputs.comments).slice(0, 15000)}` : '',
       producer,
       bridge,

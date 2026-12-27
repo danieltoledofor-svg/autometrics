@@ -8,6 +8,7 @@ import { badFlow, FlowField, isPlayerOnly, modeFor, VSL_EMPTY, VslFields } from 
 import { Headlines, HEADLINE_EMPTY } from './Headlines';
 import { EscolhaModelo, JanelaExemplo } from './Exemplo';
 import { Etapas } from './Etapas';
+import { Transcricao } from './Transcricao';
 
 type Kind = 'bridge' | 'vsl' | 'advertorial';
 const DRAFT = 'autometrics_paginas_rascunho';
@@ -26,7 +27,7 @@ const EMPTY = {
  * Bridge: aqui é só a etapa 1, a copy. Domínio, logo, link, rastreamento e a
  * página da VSL vêm depois, na própria página, com a copy já aprovada.
  */
-export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: 'bridge' | 'vsl'; from: string } | null; onCreated: (id: string) => void }) {
+export function Criar({ meta, start, onCreated, onSettings }: { meta: any; start?: { kind: 'bridge' | 'vsl'; from: string } | null; onCreated: (id: string) => void; onSettings: () => void }) {
   const [kind, setKind] = useState<Kind>('bridge');
   const [template, setTemplate] = useState('');
   const [model, setModel] = useState('x-ai/grok-4.7');
@@ -51,7 +52,7 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    try { localStorage.setItem(DRAFT, JSON.stringify({ f: { ...f, transcript: f.transcript.slice(0, 80000) }, kind, model })); } catch { /* cheio */ }
+    try { localStorage.setItem(DRAFT, JSON.stringify({ f: { ...f, transcript: f.transcript.slice(0, 100000) }, kind, model })); } catch { /* cheio */ }
   }, [f, kind, model]);
 
   const options = useMemo(() => (meta?.templates || []).filter((t: any) => t.kind === kind), [meta, kind]);
@@ -108,7 +109,7 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
     setBusy(false);
     if (!ok) { setError(body.error || 'Não foi possível pedir a página.'); return; }
     // A ligação, a headline e o script da FlowTracking valem só para esta página: a próxima começa sem eles.
-    try { localStorage.setItem(DRAFT, JSON.stringify({ f: { ...f, transcript: f.transcript.slice(0, 80000), bridgePageId: '', vslPageId: '', flowScript: '', ...HEADLINE_EMPTY }, kind, model })); localStorage.removeItem(HEADLINES + kind); } catch { /* cheio */ }
+    try { localStorage.setItem(DRAFT, JSON.stringify({ f: { ...f, transcript: f.transcript.slice(0, 100000), bridgePageId: '', vslPageId: '', flowScript: '', ...HEADLINE_EMPTY }, kind, model })); localStorage.removeItem(HEADLINES + kind); } catch { /* cheio */ }
     onCreated(body.id);
   };
 
@@ -147,6 +148,7 @@ export function Criar({ meta, start, onCreated }: { meta: any; start?: { kind: '
           </div>
           <FileText label="Enviar arquivo .txt / .md" accept=".txt,.md,.srt,.vtt" onText={t => set('transcript')(t)} />
         </div>
+        <Transcricao value={f.transcript} onText={set('transcript')} onSettings={onSettings} />
         <Area rows={6} value={f.transcript} onChange={set('transcript')} placeholder="Cole a transcrição aqui" />
       </div>
 
