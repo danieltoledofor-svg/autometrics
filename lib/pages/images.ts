@@ -62,9 +62,9 @@ export const imagePrompt = (text: string, refs = 0, combine: Combine = 'cena') =
 ${!refs ? '' : combine === 'estilo' ? `
 ${refs === 1 ? 'A imagem enviada é' : `As ${refs} imagens enviadas são`} só referência de estilo: siga as cores, a luz, o enquadramento e o acabamento. Não copie pessoas, objetos nem lugares.
 ` : `
-${refs === 1 ? 'A imagem enviada é a referência (imagem 1). Ponha o que aparece nela na cena descrita,' : `As imagens enviadas são as referências, na ordem: ${Array.from({ length: refs }, (_, n) => `imagem ${n + 1}`).join(', ')}. Junte o que aparece nelas em uma única cena,`} com a mesma luz, perspectiva e escala, sem emendas nem quadros separados. Produtos, objetos, alimentos e lugares ficam iguais aos das referências. Pessoa que aparece em uma referência mantém o rosto, o corpo e a idade; não ponha na cena, ao lado dela, outra pessoa real de outra referência.
+${refs === 1 ? 'A imagem enviada é a referência (imagem 1). Ponha o que aparece nela na cena descrita,' : `As imagens enviadas são as referências, na ordem: ${Array.from({ length: refs }, (_, n) => `imagem ${n + 1}`).join(', ')}. Junte o que aparece nelas em uma única cena,`} com a mesma luz, perspectiva e escala, sem emendas nem quadros separados. Produtos, objetos, alimentos e lugares ficam iguais aos das referências. Pessoa que aparece em uma referência mantém o rosto, o corpo e a idade.
 `}
-Regras: imagem de matéria de site, natural e crível, sem cara de banco de imagens e sem pele de plástico. ${refs && combine !== 'estilo' ? 'Sem texto, logotipo ou marca além do que já está no produto das referências.' : 'Sem nenhum texto, letra, número, logotipo, marca ou rótulo legível.'} Sem pessoa famosa ou parecida com alguém conhecido. Sem antes e depois, sem ferida, sangue, agulha ou nudez.`;
+Regras: imagem de matéria de site, natural e crível, sem cara de banco de imagens e sem pele de plástico. ${refs && combine !== 'estilo' ? 'Sem texto, logotipo ou marca além do que já está no produto das referências.' : 'Sem nenhum texto, letra, número, logotipo, marca ou rótulo legível.'} Sem antes e depois, sem ferida, sangue, agulha ou nudez.`;
 
 const mark = (id: string) => `<!--am-img:${id}-->`;
 const MARKS = /<!--am-img:([\w-]+)-->/g;
@@ -172,7 +172,7 @@ export const IMAGES_PLAN = [
   '## O quê',
   '- "prompt": em português, de 2 a 4 frases, com a cena, quem aparece (idade e jeito do público), o lugar, a luz e o enquadramento. Cena real do dia a dia, ligada ao texto daquele ponto.',
   '- Para a causa do problema, prefira uma ilustração editorial simples do corpo, sem texto.',
-  '- Não invente retrato do especialista, do autor nem de quem dá depoimento na página: a imagem criada não pode se passar por uma pessoa real citada. Mostre a cena, o objeto, o alimento, as mãos ou o ambiente.',
+  '- Mostre a cena, o objeto, o alimento, as mãos ou o ambiente.',
   '- Sem famoso, marca, logotipo, emissora, rótulo de produto, texto escrito, antes e depois, ferida ou agulha.',
   '- "alt" e "caption" no idioma da página. "caption" é curta e só descreve a cena, sem afirmar fato, resultado ou nome; deixe vazia se não ajudar.',
   '- "label": nome curto em português, como "Capa do vídeo". "ratio": 16:9, 3:2, 4:3, 1:1 ou 4:5.',
