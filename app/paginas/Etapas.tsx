@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, Link2, Loader2, RefreshCw, Sparkles, Undo2, Wand2 } from 'lucide-react';
 import { SHARED_FIELDS, folderFromLink, fullTranscript, resolveLogo, resolveVsl, withDomain } from '@/lib/pages/funnel';
 import { removeTrackers } from '@/lib/pages/html';
+import { pending, withDecisions, type Decisions, type Rule } from '@/lib/pages/avoid';
+import { Restricoes } from './Restricoes';
 import { resolveImages } from '@/lib/pages/images';
 import { cls, ErrorBox, Field, Notice, post, Seg, Text, Area, usd } from './shared';
 import { badFlow, FlowField, isPlayerOnly, modeFor, VSL_EMPTY, VslFields } from './Campos';
@@ -128,8 +130,8 @@ export function EtapaDados({ page, vsl, prepare, reload, onDone }: { page: any; 
 }
 
 /** Etapa 4: escolher a página da VSL. Nova (a IA lê a bridge aprovada), uma que já existe, ou só o link. */
-export function EtapaVsl({ page, vsl, pages, templates, models, prepare, reload, onOpen, onDone }: {
-  page: any; vsl: any; pages: any[]; templates: any[]; models: any[]; prepare: () => Promise<boolean>; reload: () => Promise<any>; onOpen: (id: string) => void; onDone: () => void;
+export function EtapaVsl({ page, rules, onRules, vsl, pages, templates, models, prepare, reload, onOpen, onDone }: {
+  page: any; rules: Rule[]; onRules: () => Promise<any>; vsl: any; pages: any[]; templates: any[]; models: any[]; prepare: () => Promise<boolean>; reload: () => Promise<any>; onOpen: (id: string) => void; onDone: () => void;
 }) {
   const DRAFT = `autometrics_vsl_${page.id}`;
   const [mode, setMode] = useState<'nova' | 'existente' | 'link'>(page.inputs?.vslSkip ? 'link' : 'nova');
@@ -138,6 +140,9 @@ export function EtapaVsl({ page, vsl, pages, templates, models, prepare, reload,
   const [model, setModel] = useState(page.model || models[0]?.id);
   const [choice, setChoice] = useState('');
   const [viewing, setViewing] = useState<any>(null);
+  // Começa com o que foi confirmado na bridge.
+  const [decisions, setDecisions] = useState<Decisions>(page.inputs?.decisions || {});
+  const waiting = pending(withDecisions(rules, decisions)).length > 0;
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   useEffect(() => { try { const s = JSON.parse(localStorage.getItem(DRAFT) || 'null'); if (s) setF(cur => ({ ...cur, ...s })); } catch { /* sem rascunho */ } }, [DRAFT]);
@@ -168,7 +173,7 @@ export function EtapaVsl({ page, vsl, pages, templates, models, prepare, reload,
     setBusy('');
   };
   const i = page.inputs || {};
-  const shared: any = Object.fromEntries([...SHARED_FIELDS, 'transcript', 'comments'].map(k => [k, i[k] || '']));
+  const shared: any = { ...Object.fromEntries([...SHARED_FIELDS, 'transcript', 'comments'].map(k => [k, i[k] || ''])), decisions };
   const create = () => {
     const { template: _t, name, ...fields } = f;
     return act('nova', { action: 'generate', template: key, model, inputs: { ...shared, ...fields, ctaMode: isPlayerOnly(key) ? 'A' : f.ctaMode, name: name.trim() || `${page.name} · VSL`, bridgePageId: page.id, vslFolder: folderFromLink(i.ctaUrl) } }, false);
@@ -243,11 +248,13 @@ export function EtapaVsl({ page, vsl, pages, templates, models, prepare, reload,
         </div>
       )}
       {mode === 'nova' && <>
+        <Restricoes rules={rules} decisions={decisions} onDecide={d => setDecisions(cur => ({ ...cur, ...d }))} onRules={onRules} places={[{ label: 'na transcrição', text: page.inputs?.transcript || '' }]} help="Vem com o que você confirmou na bridge. Mude aqui se a página da VSL for diferente." />
         <Headlines kind="vsl" title="Headline e subheadline da VSL" lang={shared.lang || 'en'} models={models} defaultModel={model} inputs={{ ...shared, bridgePageId: page.id }} storageKey={`autometrics_headlines_${page.id}`}
           value={{ headline: f.headline, subheadline: f.subheadline, headlinePt: f.headlinePt, subheadlinePt: f.subheadlinePt, headlineLang: f.headlineLang }} onChange={save} />
         <div className={`${cls.card} p-4`}>
           <div className="flex flex-wrap items-center gap-3">
-            <button onClick={create} disabled={busy !== '' || !f.vturb.trim() || !key || badFlow(f.flowScript)} className={`${cls.btn} ${cls.primary} h-10 px-5`}>{busy === 'nova' ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />} Criar a página da VSL</button>
+            <button onClick={create} disabled={busy !== '' || waiting || !f.vturb.trim() || !key || badFlow(f.flowScript)} className={`${cls.btn} ${cls.primary} h-10 px-5`}>{busy === 'nova' ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />} Criar a página da VSL</button>
+            {waiting && <span className={cls.help}>Falta confirmar as restrições.</span>}
             {!f.vturb.trim() && <span className={cls.help}>Falta o código da VTurb.</span>}
           </div>
         </div>

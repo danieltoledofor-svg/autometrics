@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
 import { SHARED_FIELDS, defaultVslLink, fullComments, fullTranscript, withDomain } from '@/lib/pages/funnel';
+import { pending, withDecisions, type Decisions } from '@/lib/pages/avoid';
+import { Restricoes } from './Restricoes';
 import { api, cls, ErrorBox, Seg, post, usd, Field, Text, Area, FileText, Notice } from './shared';
 import { badFlow, FlowField, isPlayerOnly, modeFor, VSL_EMPTY, VslFields } from './Campos';
 import { Headlines, HEADLINE_EMPTY } from './Headlines';
@@ -27,7 +29,7 @@ const EMPTY = {
  * Bridge: aqui é só a etapa 1, a copy. Domínio, logo, link, rastreamento e a
  * página da VSL vêm depois, na própria página, com a copy já aprovada.
  */
-export function Criar({ meta, start, onCreated, onSettings }: { meta: any; start?: { kind: 'bridge' | 'vsl'; from: string } | null; onCreated: (id: string) => void; onSettings: () => void }) {
+export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: any; onRules: () => Promise<any>; start?: { kind: 'bridge' | 'vsl'; from: string } | null; onCreated: (id: string) => void; onSettings: () => void }) {
   const [kind, setKind] = useState<Kind>('bridge');
   const [template, setTemplate] = useState('');
   const [model, setModel] = useState('x-ai/grok-4.7');
@@ -37,6 +39,9 @@ export function Criar({ meta, start, onCreated, onSettings }: { meta: any; start
   const [viewing, setViewing] = useState<any>(null);
   const [inherited, setInherited] = useState('');
   const [round, setRound] = useState(0);
+  // Confirmadas a cada página: não vão para o rascunho.
+  const [decisions, setDecisions] = useState<Decisions>({});
+  const waiting = pending(withDecisions(meta?.rules || [], decisions));
 
   const opened = useRef(false);
   useEffect(() => {
@@ -92,6 +97,7 @@ export function Criar({ meta, start, onCreated, onSettings }: { meta: any; start
   const missing = [
     !f.niche.trim() && 'o nicho',
     !template && 'o modelo',
+    waiting.length > 0 && 'confirmar as restrições da copy',
     kind !== 'bridge' && !f.portal.trim() && 'o nome da logo',
     kind === 'vsl' && !f.vturb.trim() && 'o código da VTurb',
     kind === 'advertorial' && !f.otoUrl.trim() && 'o link da OTO',
@@ -103,7 +109,7 @@ export function Criar({ meta, start, onCreated, onSettings }: { meta: any; start
     // Na bridge, o que vem de um rascunho antigo e ainda não foi perguntado nesta etapa não vai junto.
     const later = kind === 'bridge' && !target ? { domain: '', portal: '', ctaUrl: '', flowScript: '' } : {};
     const { ok, body } = await post({ action: 'generate', template, model, inputs: {
-      ...f, ...later, ctaMode: playerOnly ? 'A' : f.ctaMode, vslPageId: target?.id || '',
+      ...f, ...later, decisions, ctaMode: playerOnly ? 'A' : f.ctaMode, vslPageId: target?.id || '',
       bridgePageId: bridges.some((p: any) => p.id === f.bridgePageId) ? f.bridgePageId : '',
     } });
     setBusy(false);
@@ -181,6 +187,10 @@ export function Criar({ meta, start, onCreated, onSettings }: { meta: any; start
         </div>
       </div>
 
+      <Restricoes rules={meta?.rules || []} decisions={decisions} onDecide={d => setDecisions(cur => ({ ...cur, ...d }))} onRules={onRules}
+        places={[{ label: 'na transcrição', text: f.transcript }, { label: 'na headline', text: `${f.headline} ${f.subheadline}` }]}
+        help="Confirme antes de escrever. O que ficar em “Não citar” sai da transcrição antes de a IA ler, e a página é conferida depois." />
+
       {kind !== 'bridge' && <>
         <div className={`${cls.card} p-4 grid sm:grid-cols-2 gap-4`}>
           <h2 className={`${cls.h2} sm:col-span-2`}>Domínio, logo e rastreamento</h2>
@@ -220,7 +230,7 @@ export function Criar({ meta, start, onCreated, onSettings }: { meta: any; start
           onUse={v => { pick(viewing.key); if (viewing.key === 'vsl-page-creator' && v) set('ctaMode')(v); setViewing(null); }} />
       )}
 
-      <Headlines key={`${kind}-${round}`} kind={kind} title={`${n(5)}Headline e subheadline`} lang={f.lang} models={meta?.models || []} defaultModel={model} inputs={f} storageKey={HEADLINES + kind}
+      <Headlines key={`${kind}-${round}`} kind={kind} title={`${n(5)}Headline e subheadline`} lang={f.lang} models={meta?.models || []} defaultModel={model} inputs={{ ...f, decisions }} storageKey={HEADLINES + kind}
         value={{ headline: f.headline, subheadline: f.subheadline, headlinePt: f.headlinePt, subheadlinePt: f.subheadlinePt, headlineLang: f.headlineLang }}
         onChange={v => setF(cur => ({ ...cur, ...v }))} blocked={!f.niche.trim() ? 'Preencha o nicho para criar as opções.' : ''} />
 
@@ -231,7 +241,7 @@ export function Criar({ meta, start, onCreated, onSettings }: { meta: any; start
           {busy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />} {kind === 'bridge' ? 'Escrever a copy' : 'Criar página'}
         </button>
         <span className={cls.help}>{missing.length ? `Falta ${missing.join(', ')}.` : `A IA leva de 1 a 4 minutos. ${kind === 'bridge' ? 'Depois você lê, ajusta e aprova antes de seguir.' : 'Você pode sair desta parte: a página aparece em Minhas páginas.'}`}</span>
-        <button onClick={() => { if (confirm('Limpar o formulário?')) { setF(EMPTY); setInherited(''); setRound(r => r + 1); try { localStorage.removeItem(HEADLINES + kind); } catch { /* ok */ } } }} className={`${cls.btn} ${cls.quiet} ml-auto`}>Limpar</button>
+        <button onClick={() => { if (confirm('Limpar o formulário?')) { setF(EMPTY); setDecisions({}); setInherited(''); setRound(r => r + 1); try { localStorage.removeItem(HEADLINES + kind); } catch { /* ok */ } } }} className={`${cls.btn} ${cls.quiet} ml-auto`}>Limpar</button>
       </div>
     </div>
   );

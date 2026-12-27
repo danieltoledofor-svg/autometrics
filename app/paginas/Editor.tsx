@@ -1,16 +1,17 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CloudUpload, Copy, Download, ExternalLink, Check, Loader2, Save, Trash2 } from 'lucide-react';
 import { cleanDomain, folderSlug as slug, needsLogo, needsVsl, resolveVsl } from '@/lib/pages/funnel';
 import { finishPage, resolveImages } from '@/lib/pages/images';
+import { countIn, visibleText, withDecisions, type Rule } from '@/lib/pages/avoid';
 import { Auditoria } from './Auditoria';
 import { Imagens } from './Imagens';
 import { Ajuste, EtapaDados, Etapas, EtapaVsl, Previa, stepsDone } from './Etapas';
 import { Funil, CopyHtml, pickSite, saveFile } from './Funil';
 import { api, cls, ErrorBox, Seg, post, usd, when, KIND_LABEL, Field, Text, areaCls, Notice } from './shared';
 
-export function Editor({ id, models, imageModels, templates, pages, hosting, onBack, onChanged, onOpen, onCreate }: { id: string; models: any[]; imageModels: any[]; templates: any[]; pages: any[]; hosting: boolean; onBack: () => void; onChanged: () => void; onOpen: (id: string) => void; onCreate: (start: { kind: 'bridge' | 'vsl'; from: string }) => void }) {
+export function Editor({ id, models, imageModels, rules, templates, pages, hosting, onBack, onChanged, onOpen, onCreate }: { id: string; models: any[]; imageModels: any[]; rules: Rule[]; templates: any[]; pages: any[]; hosting: boolean; onBack: () => void; onChanged: () => void; onOpen: (id: string) => void; onCreate: (start: { kind: 'bridge' | 'vsl'; from: string }) => void }) {
   const [page, setPage] = useState<any>(null);
   const [funnel, setFunnel] = useState<{ vsl: any; bridges: any[]; vslAddress: string }>({ vsl: null, bridges: [], vslAddress: '' });
   const [html, setHtml] = useState('');
@@ -80,7 +81,10 @@ export function Editor({ id, models, imageModels, templates, pages, hosting, onB
   const step = flow ? chosenStep || [1, 2, 3, 4].find(n => !done.includes(n)) || 5 : 0;
   const go = (n: number) => { setError(''); setView('previa'); setChosenStep(n); window.scrollTo({ top: 0 }); };
   const show = !flow || step === 1 ? view : '';
+  // Restrições que a página está descumprindo agora.
+  const cited = useMemo(() => { const text = visibleText(html); return withDecisions(rules, page?.inputs?.decisions).filter(r => r.decision !== 'pode').map(r => ({ label: r.label, n: countIn(text, r) })).filter(r => r.n > 0); }, [html, rules, page]);
   const approve = async () => {
+    if (cited.length && !confirm(`A página cita o que está em “Não citar”: ${cited.map(r => r.label).join(', ')}. Aprovar assim mesmo?`)) return;
     setBusy('approve'); setError('');
     if (await prepare()) {
       const { ok, body } = await post({ action: 'step', step: 'copy', id });
@@ -127,6 +131,7 @@ export function Editor({ id, models, imageModels, templates, pages, hosting, onB
         </div>
 
         {show === 'previa' && <>
+          {cited.length > 0 && <Notice tone="warn"><span className="flex flex-wrap items-center gap-3">A página cita {cited.map(r => `${r.label} (${r.n}×)`).join(', ')}, que está em “Não citar”. <button onClick={() => setView('auditoria')} className={`${cls.btn} ${cls.secondary}`}>Revisar as restrições</button></span></Notice>}
           {flow && step === 1 && page.inputs?.copyOk && <Notice tone="ok">Copy aprovada. Se mudar alguma coisa com a IA, aprove de novo.</Notice>}
           <Previa html={resolveImages(html, page.inputs?.images)} portal={page.inputs?.portal || ''} />
           {page.model && page.template_key && <Ajuste page={page} prepare={prepare} reload={load} />}
@@ -139,11 +144,11 @@ export function Editor({ id, models, imageModels, templates, pages, hosting, onB
           </div>
         )}
 
-        {show === 'auditoria' && <Auditoria page={page} models={models} prepare={prepare} reload={load} onPreview={() => setView('previa')} />}
+        {show === 'auditoria' && <Auditoria page={page} html={html} rules={rules} onRules={async () => onChanged()} models={models} prepare={prepare} reload={load} onPreview={() => setView('previa')} />}
         {(show === 'imagens' || (flow && page.status === 'pronta' && step === 2)) && <Imagens page={page} html={html} imageModels={imageModels} prepare={prepare} reload={load} onDone={flow ? () => go(3) : undefined} />}
 
         {flow && page.status === 'pronta' && step === 3 && <EtapaDados page={page} vsl={funnel.vsl} prepare={prepare} reload={load} onDone={() => go(4)} />}
-        {flow && page.status === 'pronta' && step === 4 && <EtapaVsl page={page} vsl={funnel.vsl} pages={pages} templates={templates} models={models} prepare={prepare} reload={load} onOpen={onOpen} onDone={() => go(5)} />}
+        {flow && page.status === 'pronta' && step === 4 && <EtapaVsl page={page} rules={rules} onRules={async () => onChanged()} vsl={funnel.vsl} pages={pages} templates={templates} models={models} prepare={prepare} reload={load} onOpen={onOpen} onDone={() => go(5)} />}
         {(show === 'funil' || (flow && step === 5 && funnel.vsl)) && <Funil page={page} html={finishPage(html, page.inputs)} {...funnel} pages={pages} hosting={hosting} prepare={prepare} reload={load} onOpen={onOpen} onCreate={s => (flow ? go(4) : onCreate(s))} />}
 
         {(show === 'publicar' || (flow && step === 5 && !funnel.vsl)) && <Publish page={page} name={name} dirty={!!dirty} save={save} onDone={async () => { await load(); onChanged(); }} />}

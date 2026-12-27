@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import { Loader2, Search, Undo2, Wand2 } from 'lucide-react';
+import { visibleText, type Rule } from '@/lib/pages/avoid';
+import { Restricoes } from './Restricoes';
 import { Area, cls, ErrorBox, Field, Notice, post, usd, when } from './shared';
 
 const LEVEL: Record<string, { label: string; cls: string }> = {
@@ -16,7 +18,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 };
 
 /** Auditar a copy e corrigir ali mesmo: marcar os pontos, mudar a correção e mandar a IA aplicar na página. */
-export function Auditoria({ page, models, prepare, reload, onPreview }: { page: any; models: any[]; prepare: () => Promise<boolean>; reload: () => Promise<any>; onPreview: () => void }) {
+export function Auditoria({ page, html, models, rules, onRules, prepare, reload, onPreview }: { page: any; html: string; models: any[]; rules: Rule[]; onRules: () => Promise<any>; prepare: () => Promise<boolean>; reload: () => Promise<any>; onPreview: () => void }) {
   const audit = page.inputs?.audit;
   const [auditModel, setAuditModel] = useState(audit?.model || 'google/gemini-3.8-flash');
   const [fixModel, setFixModel] = useState(models.some(m => m.id === page.model) ? page.model : models[0]?.id);
@@ -24,6 +26,7 @@ export function Auditoria({ page, models, prepare, reload, onPreview }: { page: 
   const [off, setOff] = useState<Record<string, boolean>>({});
   const [text, setText] = useState<Record<string, string>>({});
   const [extra, setExtra] = useState('');
+
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
@@ -51,6 +54,8 @@ export function Auditoria({ page, models, prepare, reload, onPreview }: { page: 
 
   return (
     <div className="grid gap-4">
+      <Restricoes rules={rules} decisions={page.inputs?.decisions || {}} onRules={onRules} busy={busy !== ''} places={[{ label: 'na página', text: visibleText(html) }, { label: 'na transcrição', text: page.inputs?.transcript || '' }]}
+        onDecide={d => act('decide', { action: 'rules_decide', decisions: d })} help="O que estiver em “Não citar” e aparecer na página vira um ponto grave na auditoria. Mudou uma decisão? Audite de novo." />
       <div className={`${cls.card} p-4 grid gap-3`}>
         <p className={cls.help}>A IA lê a copy, a transcrição e o cluster, dá a nota e separa os erros em pontos. Depois você escolhe o que corrigir aqui mesmo.</p>
         <div className="flex flex-wrap items-center gap-2">

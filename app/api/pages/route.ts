@@ -12,6 +12,7 @@ import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, needsLogo, resolveLogo, L
 import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, AUDIT_FORMAT, REVISE_FORMAT, fixRequest, LANGS, headlinesPrompt, readJson, type Template } from '@/lib/pages/templates';
 
 import { finishPage, hasPlace, imagePrompt, IMAGE_MODELS, IMAGES_PLAN, isBusy, numberBlocks, placeImages, RATIOS, removePlace, type PageImage } from '@/lib/pages/images';
+import { avoidRule, bannedOf, DEFAULT_RULES, findAvoid, hasAvoid, maskAvoid, namesOf, withDecisions, type Decisions, type PageRule, type Rule } from '@/lib/pages/avoid';
 import { storeImage, downloadImage } from '@/lib/pages/imageStore';
 
 export const dynamic = 'force-dynamic';
@@ -27,6 +28,7 @@ export const maxDuration = 300;
  * POST { action, ... }       clone_read, clone_save, headlines, translate_headline, generate, revise, rewrite, undo, step, audit, fix, save, delete,
  *                            images_plan, images_generate, image_set, image_save, image_remove,
  *                            template_save, template_delete, hosting_save, hosting_remove, publish,
+ *                            rules_save (lista da conta), rules_decide (o que vale numa página),
  *                            link (bridge → VSL), vsl_address, publish_funnel (as duas de uma vez)
  */
 
@@ -41,9 +43,21 @@ const MIGRATION = 'Rode migration_paginas.sql no Supabase (SQL Editor) para liga
 const bad = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
 const missingTable = (e: any) => /relation .* does not exist|schema cache|Could not find the table/i.test(e?.message || '');
 
+/** As restrições de copy da conta: uma linha só em page_templates, com a lista em JSON. */
+const RULES_KIND = 'restricoes';
+async function loadRules(db: any, userId: string): Promise<Rule[]> {
+  const { data, error } = await db.from('page_templates').select('instructions').eq('user_id', userId).eq('kind', RULES_KIND).limit(1);
+  // Sem ler a lista, seguir com outra poderia citar o que foi proibido.
+  if (error && !missingTable(error)) throw new Error('Não foi possível ler as suas restrições de copy. Tente de novo.');
+  if (!data?.[0]) return DEFAULT_RULES;
+  try { return JSON.parse(data[0].instructions); } catch { throw new Error('A lista de restrições guardada está com problema.'); }
+}
+const rulesFor = async (db: any, userId: string, inputs: any) => withDecisions(await loadRules(db, userId), inputs?.decisions);
+const cleanDecisions = (d: any): Decisions => Object.fromEntries(Object.entries(d && typeof d === 'object' ? d : {}).filter(([, v]) => v === 'fora' || v === 'pode').slice(0, 100)) as Decisions;
+
 async function userTemplates(db: any, userId: string): Promise<Template[]> {
   const { data } = await db.from('page_templates').select('*').eq('user_id', userId).order('updated_at', { ascending: false });
-  return (data || []).map((t: any) => ({
+  return (data || []).filter((t: any) => t.kind !== RULES_KIND).map((t: any) => ({
     key: `user:${t.id}`, kind: t.kind, name: t.name, description: t.description || '', builtIn: false, instructions: t.instructions || '', html: t.html || null,
   }));
 }
@@ -123,12 +137,13 @@ export async function GET(request: Request) {
     });
   }
 
-  const [{ data: pages, error }, mine, { data: host }, price] = await Promise.all([
+  const [{ data: pages, error }, mine, { data: host }, price, rules] = await Promise.all([
     db.from('pages').select('id, kind, status, name, source_url, template_key, model, cost_usd, domain, folder, published_url, published_at, created_at, updated_at, vsl_id:inputs->>vslPageId, flow:inputs->>flow, copy_ok:inputs->>copyOk, images_ok:inputs->>imagesOk, data_ok:inputs->>dataOk')
       .eq('user_id', own.user.id).order('updated_at', { ascending: false }).limit(300),
     userTemplates(db, own.user.id),
     db.from('page_hosting').select('updated_at').eq('user_id', own.user.id).maybeSingle(),
     prices(),
+    loadRules(db, own.user.id),
   ]);
   if (error) return bad(missingTable(error) ? MIGRATION : error.message, 409);
   return NextResponse.json({
@@ -137,6 +152,7 @@ export async function GET(request: Request) {
     templates: [...BUILT_IN, ...mine].map(t => ({ key: t.key, kind: t.kind, name: t.name, description: t.description, builtIn: t.builtIn, hasHtml: !!t.html, size: (t.instructions || '').length + (t.html || '').length })),
     models: PAGE_MODELS.map(m => ({ ...m, price: price[m.id] || null })),
     imageModels: IMAGE_MODELS.map(({ params: _p, ...m }) => m),
+    rules,
     hosting: { connected: !!host, since: host?.updated_at || null },
     trackingTag: `<script src="${appUrl()}/am.js" data-uid="${own.user.id}" async></script>`,
   });
@@ -205,22 +221,24 @@ export async function POST(request: Request) {
         if (!String(inputs.niche || '').trim()) return bad('Informe o nicho antes de criar as headlines.');
         const model = PAGE_MODELS.some(m => m.id === body.model) ? String(body.model) : PAGE_MODELS[0].id;
         const { data: bridge } = kind === 'vsl' && inputs.bridgePageId ? await db.from('pages').select('html').eq('id', inputs.bridgePageId).eq('user_id', uid).maybeSingle() : { data: null };
+        const rules = await rulesFor(db, uid, inputs);
+        const banned = bannedOf(rules);
         const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(0, 30).map((x: any) => `- ${String(x).slice(0, 300)}`);
         const line = (label: string, v: any) => (String(v || '').trim() ? `- ${label}: ${String(v).trim().slice(0, 3000)}` : '');
         const res = await askText({
           fn: 'paginas', userId: uid, models: [model, fallbackFor(model)], maxTokens: 8000, temperature: 0.9,
-          system: headlinesPrompt(kind, String(inputs.lang || 'en'), BUILT_IN.find(t => t.key === 'skill-master-copywriter')!.instructions),
-          user: [
+          system: `${headlinesPrompt(kind, String(inputs.lang || 'en'), BUILT_IN.find(t => t.key === 'skill-master-copywriter')!.instructions)}\n\n${avoidRule(rules, inputs.notes)}`,
+          user: maskAvoid([
             line('Nicho / condição', inputs.niche), line('Produto (não cite na headline)', inputs.product), line('País / público', inputs.audience),
-            line('Dor', inputs.pain), line('Linha de solução', inputs.solution), line('Palavras-chave da campanha', inputs.keywords), line('Ângulo desejado', inputs.angle), line('Observações', inputs.notes),
+            line('Dor', inputs.pain), line('Linha de solução', inputs.solution), line('Palavras-chave da campanha', inputs.keywords), line('Ângulo desejado', inputs.angle),
             line('Pedido do usuário para estas headlines (tem prioridade)', body.request),
             avoid.length ? `\nJá foram criadas e não agradaram. Traga ideias novas:\n${avoid.join('\n')}` : '',
             bridge?.html ? `\nTexto da bridge que leva a esta página:\n${plainText(bridge.html).slice(0, 8000)}` : '',
             inputs.transcript ? `\nTranscrição da VSL:\n${String(inputs.transcript).slice(0, 100000)}` : '',
-          ].filter(Boolean).join('\n'),
+          ].filter(Boolean).join('\n'), banned),
         });
         const text = (v: any) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 600);
-        const options = (readJson(res.text)?.options || []).map((o: any) => ({ angle: text(o.angle) || 'opção', headline: text(o.headline), sub: text(o.sub), headlinePt: text(o.headline_pt), subPt: text(o.sub_pt) })).filter((o: any) => o.headline && o.sub).slice(0, 5);
+        const options = (readJson(res.text)?.options || []).map((o: any) => ({ angle: text(o.angle) || 'opção', headline: text(o.headline), sub: text(o.sub), headlinePt: text(o.headline_pt), subPt: text(o.sub_pt) })).filter((o: any) => o.headline && o.sub && !hasAvoid(`${o.headline} ${o.sub}`, banned)).slice(0, 5);
         if (!options.length) return bad('A IA respondeu fora do formato. Tente de novo ou escolha outra IA.', 502);
         return NextResponse.json({ options, model: res.model, cost: res.cost });
       }
@@ -248,6 +266,7 @@ export async function POST(request: Request) {
         if (!t || t.kind === 'skill') return bad('Escolha um modelo de página.');
         const skills = all.filter(x => x.kind === 'skill' && x.key !== 'skill-auditoria-copy');
         const lang = String(inputs.lang || 'en');
+        inputs.decisions = cleanDecisions(inputs.decisions);
         const model = PAGE_MODELS.some(m => m.id === body.model) ? String(body.model) : PAGE_MODELS[0].id;
 
         if (String(inputs.flowScript || '').trim() && !flowScript(inputs.flowScript)) return bad('O script da FlowTracking não parece completo. Copie de <script até </script> e cole de novo.');
@@ -294,7 +313,7 @@ export async function POST(request: Request) {
         if (!page) return bad('Página não encontrada.', 404);
         if (page.status === 'gerando') return bad('A IA já está escrevendo esta página.');
         let request = String(body.request || '').trim().slice(0, 4000);
-        const points = (Array.isArray(body.points) ? body.points : []).slice(0, 20)
+        const points = (Array.isArray(body.points) ? body.points : []).slice(0, 30)
           .map((x: any) => ({ ...(page.inputs?.audit?.pontos || []).find((p: any) => p.id === x.id), correcao: String(x.correcao || '').trim().slice(0, 4000) })).filter((p: any) => p.id && p.correcao);
         if (action === 'fix') {
           if (!points.length && request.length < 4) return bad('Marque pelo menos um ponto ou escreva o que corrigir.');
@@ -306,12 +325,13 @@ export async function POST(request: Request) {
         const t = all.find(x => x.key === page.template_key);
         if (action === 'rewrite' && !t) return bad('O modelo desta página não existe mais. Crie uma página nova.');
 
+        const rules = await rulesFor(db, uid, page.inputs);
         const { error } = await db.from('pages').update({ status: 'gerando', updated_at: new Date().toISOString() }).eq('id', page.id);
         if (error) return bad(error.message, 500);
         after(async () => {
           try {
             const { points: result, ...out }: any = action !== 'rewrite'
-              ? await reviseHtml({ uid, model, html: page.html, request })
+              ? await reviseHtml({ uid, model, html: page.html, request, rules, notes: page.inputs?.notes })
               : await writePage({ db, uid, t: t!, skills: all.filter(x => x.kind === 'skill' && x.key !== 'skill-auditoria-copy'), lang: String(page.inputs?.lang || 'en'), model, inputs: { ...page.inputs, notes: [page.inputs?.notes, request && `PEDIDO MAIS RECENTE (vale acima dos outros campos, inclusive do título): ${request}`].filter(Boolean).join('\n') } });
             await patchPage(db, uid, page.id, cur => {
               const inputs = { ...cur.inputs, previous: page.html, ...(cur.inputs.flow ? { copyOk: false } : {}) };
@@ -383,25 +403,38 @@ export async function POST(request: Request) {
         const model = PAGE_MODELS.some(m => m.id === body.model) ? String(body.model) : 'google/gemini-3.8-flash';
         const text = resolveLogo(page.html, page.inputs?.portal || '').replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 40000);
         const i = page.inputs || {};
+        const rules = await rulesFor(db, uid, i);
+        const banned = bannedOf(rules);
         const line = (label: string, v: any) => (String(v || '').trim() ? `- ${label}: ${String(v).trim().slice(0, 1500)}` : '');
         const res = await askText({
           fn: 'paginas', userId: uid, models: [model, fallbackFor(model)], maxTokens: 12000, temperature: 0.4,
-          system: `${skill.instructions}\n\n---\n\n${copy.instructions}\n\n---\n\nA página já está pronta e vem a seguir; não faça perguntas. ${AUDIT_FORMAT}`,
+          system: `${skill.instructions}\n\n---\n\n${copy.instructions}\n\n---\n\nA página já está pronta e vem a seguir; não faça perguntas. ${AUDIT_FORMAT}\n\n${avoidRule(rules, i.notes)}\n\nConfira a página contra essas proibições e observações, uma a uma. Cada nome proibido ou observação não cumprida é um ponto de gravidade alta. Nunca sugira incluir um nome proibido, nem nas correções nem nos ganchos.`,
           user: [
             line('Nicho', i.niche), line('Público', i.audience), line('Cluster: dor', i.pain), line('Cluster: linha de solução', i.solution), line('Palavras-chave', i.keywords),
-            i.transcript ? `\nTranscrição da VSL (para conferir a congruência):\n${String(i.transcript).slice(0, 40000)}` : '',
+            i.transcript ? maskAvoid(`\nTranscrição da VSL (para conferir a congruência):\n${String(i.transcript).slice(0, 40000)}`, banned) : '',
             `\nTexto da página:\n\n${text}`,
           ].filter(Boolean).join('\n'),
         });
         const s = (v: any, n = 1500) => (typeof v === 'string' ? v : '').trim().slice(0, n);
         const out = readJson(res.text);
-        const pontos = (Array.isArray(out?.pontos) ? out.pontos : []).slice(0, 15).map((p: any, n: number) => ({
-          id: `p${n + 1}`, titulo: s(p.titulo, 200) || `Ponto ${n + 1}`, gravidade: ['alta', 'media', 'baixa'].includes(s(p.gravidade).normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? s(p.gravidade).normalize('NFD').replace(/[\u0300-\u036f]/g, '') : 'media',
+        const rewrite = (names: string) => `Reescreva este trecho sem citar ${names} e sem alusão. A frase tem de continuar natural.`;
+        const fromAi = (Array.isArray(out?.pontos) ? out.pontos : []).slice(0, 15).map((p: any, n: number) => ({ titulo: s(p.titulo, 200) || `Ponto ${n + 1}`, gravidade: ['alta', 'media', 'baixa'].includes(s(p.gravidade).normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? s(p.gravidade).normalize('NFD').replace(/[\u0300-\u036f]/g, '') : 'media',
           secao: s(p.secao, 120), trecho: s(p.trecho), problema: s(p.problema), correcao: s(p.correcao, 4000), correcaoPt: s(p.correcao_pt, 4000),
-        }));
+        })).map((p: any) => (hasAvoid(p.correcao, banned) ? { ...p, correcao: rewrite('os nomes proibidos'), correcaoPt: '' } : p));
+        // Os nomes proibidos não dependem da IA: a página é conferida palavra por palavra.
+        const same = (v: string) => v.replace(/\s+/g, ' ').toLowerCase();
+        const missed = findAvoid(resolveLogo(page.html, i.portal || ''), banned).filter(h => !fromAi.some((p: any) => p.correcao && p.trecho && hasAvoid(p.trecho, banned) && (same(h.trecho).includes(same(p.trecho)) || same(p.trecho).includes(same(h.trecho)))));
+        const byText = new Map<string, string[]>();
+        for (const h of missed) byText.set(h.trecho, [...(byText.get(h.trecho) || []), h.term]);
+        const pontos = [
+          ...[...byText].slice(0, 15).map(([trecho, names]) => ({
+            titulo: `Cita o que você proibiu: ${names.join(', ')}`, gravidade: 'alta', secao: '', trecho, problema: 'Está marcado como “Não citar” nas restrições desta página.', correcao: rewrite(names.join(', ')), correcaoPt: '',
+          })),
+          ...fromAi,
+        ].map((p, n) => ({ id: `p${n + 1}`, ...p }));
         const audit = {
           nota: Number.isFinite(Number(out?.nota)) ? Number(out.nota) : null, resumo: s(out?.resumo), pontos,
-          ganchos: (Array.isArray(out?.ganchos) ? out.ganchos : []).slice(0, 5).map((g: any) => ({ tipo: s(g.tipo, 60), texto: s(g.texto, 600), pt: s(g.pt, 600) })).filter((g: any) => g.texto),
+          ganchos: (Array.isArray(out?.ganchos) ? out.ganchos : []).slice(0, 5).map((g: any) => ({ tipo: s(g.tipo, 60), texto: s(g.texto, 600), pt: s(g.pt, 600) })).filter((g: any) => g.texto && !hasAvoid(g.texto, banned)),
           texto: pontos.length ? '' : res.text.trim().slice(0, 12000), model: res.model, cost: res.cost, at: new Date().toISOString(),
         };
         await patchPage(db, uid, String(body.id), cur => ({ inputs: { ...cur.inputs, audit } }));
@@ -542,6 +575,24 @@ export async function POST(request: Request) {
         }
         const { error } = await db.from('pages').delete().eq('id', body.id).eq('user_id', uid);
         if (error) return bad(error.message, 500);
+        return NextResponse.json({ ok: true });
+      }
+
+      // ── Restrições de copy ──────────────────────────────────────────────────────
+      case 'rules_save': {
+        const used = new Set<string>();
+        const rules: Rule[] = (Array.isArray(body.rules) ? body.rules : []).slice(0, 60)
+          .map((r: any, n: number) => ({ id: String(r.id || '').slice(0, 40) || `r${Date.now().toString(36)}${n}`, label: String(r.label || '').trim().slice(0, 200), terms: String(r.terms || '').trim().slice(0, 1500) }))
+          .filter((r: Rule) => r.label && !used.has(r.id) && used.add(r.id));
+        const row = { user_id: uid, kind: RULES_KIND, name: 'Restrições de copy', instructions: JSON.stringify(rules), updated_at: new Date().toISOString() };
+        const { data: old, error: readError } = await db.from('page_templates').select('id').eq('user_id', uid).eq('kind', RULES_KIND).limit(1);
+        if (readError) return bad(missingTable(readError) ? MIGRATION : readError.message, 409);
+        const { error } = old?.[0] ? await db.from('page_templates').update(row).eq('id', old[0].id).eq('user_id', uid) : await db.from('page_templates').insert(row);
+        if (error) return bad(error.message, 500);
+        return NextResponse.json({ rules });
+      }
+      case 'rules_decide': {
+        await patchPage(db, uid, String(body.id), cur => ({ inputs: { ...cur.inputs, decisions: { ...cur.inputs.decisions, ...cleanDecisions(body.decisions) } } }));
         return NextResponse.json({ ok: true });
       }
 
@@ -777,19 +828,22 @@ async function writeRow({ id, ...job }: { db: any; uid: string; id: string; t: T
 }
 
 /** Ajuste pontual: a IA devolve só os trechos trocados, então scripts, player e layout ficam intactos. */
-async function reviseHtml({ uid, model, html, request }: { uid: string; model: string; html: string; request: string }) {
+async function reviseHtml({ uid, model, html, request, rules, notes }: { uid: string; model: string; html: string; request: string; rules: PageRule[]; notes?: string }) {
+  const banned = bannedOf(rules);
   const visible = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '<!-- script -->');
   if (visible.length > 250_000) throw new Error('a página é grande demais para a IA. Mude o texto na parte HTML.');
   const res = await askText({
     fn: 'paginas', userId: uid, models: [model, fallbackFor(model)], maxTokens: 16000, temperature: 0.6,
-    system: `${BUILT_IN.find(t => t.key === 'skill-master-copywriter')!.instructions.slice(0, 20000)}\n\n---\n\n${REVISE_FORMAT}`,
+    system: `${BUILT_IN.find(t => t.key === 'skill-master-copywriter')!.instructions.slice(0, 20000)}\n\n---\n\n${REVISE_FORMAT}\n\n${avoidRule(rules, notes)}`,
     user: `Pedido do usuário: ${request}\n\nHTML da página:\n\n${visible}`,
   });
   const r = applyEdits(html, res.text);
   if (!r.done) throw new Error('a IA não indicou trechos que existam na página. Escreva o pedido de outro jeito ou use "Escrever outra versão".');
   for (const mark of [VSL_TOKEN, LOGO_TOKEN]) if (html.includes(mark) && !r.html.includes(mark)) throw new Error('a mudança tiraria o link dos botões ou o nome da logo.');
   const missed = r.missed ? ` ${r.missed} não foram encontrados na página e ficaram de fora.` : '';
-  return { html: r.html, notes: `${r.notes}\n\nTrechos trocados: ${r.done}.${missed}`.trim(), model: res.model, cost_usd: res.cost, points: r.points };
+  const left = findAvoid(r.html, banned);
+  const warn = left.length ? `\n\nAviso: a página ainda cita o que você não quer: ${namesOf(left)}. Use Auditar e corrigir.` : '';
+  return { html: r.html, notes: `${r.notes}\n\nTrechos trocados: ${r.done}.${missed}${warn}`.trim(), model: res.model, cost_usd: res.cost, points: r.points };
 }
 
 /** Monta o pedido, chama a IA e devolve a página pronta (com VTurb e Autometrics). */
@@ -820,8 +874,10 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
     }
     const token = t.kind === 'bridge';
 
+    const rules = await rulesFor(db, uid, inputs);
+    const banned = bannedOf(rules);
     const field = (label: string, v: any) => (v && String(v).trim() ? `- ${label}: ${String(v).trim()}` : '');
-    const user = [
+    const user = maskAvoid([
       `Crie a página "${String(inputs.name || t.name)}" (${t.kind}).`,
       '',
       '### Dados do formulário',
@@ -846,14 +902,13 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       field('Checkout 6 potes', inputs.checkout6),
       field('Especialista / autoridade', inputs.expert),
       field('Player da VTurb', inputs.vturb ? 'o usuário enviou o código — use {{VTURB_EMBED}}' : ''),
-      field('Observações', inputs.notes),
       inputs.transcript ? `\n### Transcrição da VSL\n${String(inputs.transcript).slice(0, 100000)}` : '\n(Sem transcrição da VSL: use o nicho, o cluster e o ângulo.)',
       inputs.comments ? `\n### Comentários reais do público\n${String(inputs.comments).slice(0, 15000)}` : '',
       producer,
       bridge,
-    ].filter(Boolean).join('\n');
+    ].filter(Boolean).join('\n'), banned);
 
-    const res = await askText({ fn: 'paginas', userId: uid, system: systemPrompt(t, skills, lang), user, models: [model, fallbackFor(model)], maxTokens: 20000, temperature: 0.75 });
+    const res = await askText({ fn: 'paginas', userId: uid, system: systemPrompt(t, skills, lang, avoidRule(rules, inputs.notes)), user, models: [model, fallbackFor(model)], maxTokens: 20000, temperature: 0.75 });
     const parts = splitAiPage(res.text);
     if (!/<html|<body|<!DOCTYPE/i.test(parts.html)) throw new Error('A IA não devolveu uma página HTML. Tente de novo ou escolha outra IA.');
     let html = parts.html;
@@ -866,6 +921,15 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       html = html.split('{{VTURB_EMBED}}').join('<!-- cole aqui o código do player da VTurb -->');
       vturbNote = '\n\nAviso: falta o código da VTurb. O lugar do player está marcado no HTML.';
     }
+    // Conferência palavra por palavra: se um nome proibido passou, a própria IA troca o trecho antes de entregar.
+    let extraCost = 0;
+    const hits = findAvoid(html, banned);
+    if (hits.length) {
+      const fixed = await reviseHtml({ uid, model, html, rules, notes: inputs.notes, request: `Tire da página todos os nomes proibidos: ${namesOf(hits)}. Reescreva cada trecho para a frase continuar natural, sem o nome e sem alusão a ele:\n${hits.slice(0, 25).map(h => `- ${h.trecho}`).join('\n')}` }).catch(() => null);
+      if (fixed) { html = fixed.html; extraCost = fixed.cost_usd; }
+      const left = findAvoid(html, banned);
+      vturbNote += left.length ? `\n\nAviso: a página ainda cita o que você não quer: ${namesOf(left)}. Use Auditar e corrigir.` : `\n\nA IA tinha citado ${namesOf(hits)}; os trechos foram reescritos sem isso.`;
+    }
     if (token && !needsVsl(html)) vturbNote += '\n\nAviso: a IA não deixou os botões prontos para o link. Peça "Escrever outra versão" ou coloque {{URL_DA_VSL}} no href dos botões, na parte HTML.';
     if (token && !needsLogo(html)) vturbNote += '\n\nAviso: a IA não marcou o lugar da logo. Peça "Escrever outra versão" ou coloque {{NOME_DA_LOGO}} no cabeçalho, na parte HTML.';
     const plain = (x: string) => plainText(x).replace(/&amp;/g, '&').replace(/&(?:#39|rsquo|lsquo);|[’‘]/g, "'").replace(/&(?:quot|ldquo|rdquo);|[“”]/g, '"').replace(/\s+/g, '').toLowerCase();   // sem espaços: o destaque em <em> não conta como mudança
@@ -874,5 +938,5 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
     const cut = res.finish === 'length' ? '\n\nAviso: a resposta bateu no limite de tamanho e pode ter vindo cortada no fim. Confira o rodapé ou gere de novo.' : '';
     const fellBack = res.model !== model ? `\n\nA IA escolhida (${model}) falhou; a página foi escrita pela reserva (${res.model}).` : '';
     const notes = `${parts.notes}${vturbNote}${cut}${fellBack}`.trim();
-    return { html, notes, model: res.model, cost_usd: res.cost };
+    return { html, notes, model: res.model, cost_usd: res.cost + extraCost };
 }

@@ -112,7 +112,7 @@ export default function PagesPage() {
           <ErrorBox text={error} />
 
           {meta && (open
-            ? <Editor key={open} id={open} models={meta.models} imageModels={meta.imageModels || []} templates={meta.templates} pages={meta.pages} hosting={!!meta.hosting?.connected} onBack={closePage} onChanged={load} onOpen={openPage} onCreate={createFrom} />
+            ? <Editor key={open} id={open} models={meta.models} imageModels={meta.imageModels || []} rules={meta.rules || []} templates={meta.templates} pages={meta.pages} hosting={!!meta.hosting?.connected} onBack={closePage} onChanged={load} onOpen={openPage} onCreate={createFrom} />
             : <>
               <Seg label="Parte da aba" value={view} onChange={v => { setStart(null); pick(v); }} options={[
                 { key: 'criar', label: 'Criar página' },
@@ -121,7 +121,7 @@ export default function PagesPage() {
                 { key: 'modelos', label: 'Modelos' },
                 { key: 'ajustes', label: 'Hostinger e custo' },
               ]} />
-              {view === 'criar' && <Criar meta={meta} start={start} onCreated={id => { setStart(null); load(); openPage(id); }} onSettings={() => pick('ajustes')} />}
+              {view === 'criar' && <Criar meta={meta} onRules={load} start={start} onCreated={id => { setStart(null); load(); openPage(id); }} onSettings={() => pick('ajustes')} />}
               {view === 'clonar' && <Clonador onCreated={id => { load(); openPage(id); }} />}
               {view === 'lista' && <Lista pages={meta.pages} onOpen={openPage} />}
               {view === 'modelos' && <Modelos templates={meta.templates} onChanged={load} />}

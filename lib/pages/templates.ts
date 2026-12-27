@@ -76,7 +76,7 @@ export const LANGS: Record<string, string> = { en: 'inglês (EUA)', pt: 'portugu
 const cap = (s: string | undefined | null, n: number) => (s || '').length > n ? `${(s || '').slice(0, n)}\n[... cortado: ${(s || '').length - n} caracteres a mais]` : (s || '');
 
 /** Instruções do sistema: regras fixas, a skill de copy, as skills extras e o modelo escolhido. */
-export function systemPrompt(t: Template, skills: Template[], lang: string) {
+export function systemPrompt(t: Template, skills: Template[], lang: string, rule = '') {
   return [
     'Você é o criador de páginas de topo de funil do Autometrics: copywriter sênior de resposta direta e desenvolvedor front-end.',
     '',
@@ -92,8 +92,9 @@ export function systemPrompt(t: Template, skills: Template[], lang: string) {
     '6. Player da VTurb: escreva exatamente {{VTURB_EMBED}} no lugar do player (o sistema troca pelo código do usuário). Não escreva o código da VTurb.',
     '7. Não coloque scripts de rastreio (pixel, gtag, FlowTracking): o sistema já põe o do Autometrics.',
     '8. Links: use exatamente as URLs dadas no formulário, sem mudar nada nelas.',
-    '9. Compliance do mercado dos EUA: sem promessa de cura, sem nome de remédio, sem celebridade real sem autorização; rodapé com o aviso da FDA quando for suplemento.',
+    '9. Compliance do mercado dos EUA: sem promessa de cura, sem nome de remédio, sem celebridade real (mesmo que o modelo abaixo peça uma); rodapé com o aviso da FDA quando for suplemento.',
     '10. Comentários e depoimentos realistas e específicos, sem exagero.',
+    ...(rule ? ['', '## O QUE O DONO DA PÁGINA PROIBIU OU EXIGIU', rule] : []),
     '',
     '## SKILL DE COPY (aplique em toda a página)',
     ...skills.map(s => `### ${s.name}\n\n${cap(s.instructions, 20000)}`),
