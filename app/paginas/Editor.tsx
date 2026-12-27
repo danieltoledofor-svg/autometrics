@@ -1,23 +1,24 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, CloudUpload, Copy, Download, ExternalLink, Check, Loader2, Save, Trash2, Wand2 } from 'lucide-react';
-import { cleanDomain, folderSlug as slug, needsLogo, needsVsl, resolveLogo, resolveVsl } from '@/lib/pages/funnel';
+import { ArrowLeft, CloudUpload, Copy, Download, ExternalLink, Check, Loader2, Save, Trash2 } from 'lucide-react';
+import { cleanDomain, folderSlug as slug, needsLogo, needsVsl, resolveVsl } from '@/lib/pages/funnel';
+import { finishPage, resolveImages } from '@/lib/pages/images';
+import { Auditoria } from './Auditoria';
+import { Imagens } from './Imagens';
 import { Ajuste, EtapaDados, Etapas, EtapaVsl, Previa, stepsDone } from './Etapas';
 import { Funil, CopyHtml, pickSite, saveFile } from './Funil';
 import { api, cls, ErrorBox, Seg, post, usd, when, KIND_LABEL, Field, Text, areaCls, Notice } from './shared';
 
-export function Editor({ id, models, templates, pages, hosting, onBack, onChanged, onOpen, onCreate }: { id: string; models: any[]; templates: any[]; pages: any[]; hosting: boolean; onBack: () => void; onChanged: () => void; onOpen: (id: string) => void; onCreate: (start: { kind: 'bridge' | 'vsl'; from: string }) => void }) {
+export function Editor({ id, models, imageModels, templates, pages, hosting, onBack, onChanged, onOpen, onCreate }: { id: string; models: any[]; imageModels: any[]; templates: any[]; pages: any[]; hosting: boolean; onBack: () => void; onChanged: () => void; onOpen: (id: string) => void; onCreate: (start: { kind: 'bridge' | 'vsl'; from: string }) => void }) {
   const [page, setPage] = useState<any>(null);
   const [funnel, setFunnel] = useState<{ vsl: any; bridges: any[]; vslAddress: string }>({ vsl: null, bridges: [], vslAddress: '' });
   const [html, setHtml] = useState('');
   const [name, setName] = useState('');
-  const [view, setView] = useState<'previa' | 'html' | 'auditoria' | 'funil' | 'publicar'>('previa');
+  const [view, setView] = useState<'previa' | 'html' | 'auditoria' | 'imagens' | 'funil' | 'publicar'>('previa');
   const [chosenStep, setChosenStep] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [audit, setAudit] = useState<any>(null);
-  const [auditModel, setAuditModel] = useState('google/gemini-3.8-flash');
   const [busy, setBusy] = useState('');
 
   const load = useCallback(async () => {
@@ -50,15 +51,6 @@ export function Editor({ id, models, templates, pages, hosting, onBack, onChange
     return true;
   };
 
-  const runAudit = async () => {
-    setBusy('audit'); setError('');
-    if (dirty) await post({ action: 'save', id, name, html });
-    const { ok, body } = await post({ action: 'audit', id, model: auditModel });
-    setBusy('');
-    if (!ok) { setError(body.error || 'A auditoria falhou.'); return; }
-    setAudit(body);
-  };
-
   const duplicate = async () => {
     const { ok, body } = await post({ action: 'duplicate', id });
     if (ok) { onChanged(); window.location.hash = body.id; }
@@ -71,7 +63,7 @@ export function Editor({ id, models, templates, pages, hosting, onBack, onChange
   // Na bridge ligada, o HTML sai com o endereço da VSL; sem endereço ainda, a parte Funil resolve.
   const output = () => {
     if (needsLogo(html) && !page.inputs?.portal) { setError('Falta o nome da logo. Preencha na etapa Dados da página.'); return null; }
-    const out = resolveLogo(html, page.inputs?.portal || '');
+    const out = finishPage(html, page.inputs);
     if (!needsVsl(out)) return out;
     if (funnel.vslAddress) return resolveVsl(out, funnel.vslAddress);
     setView('funil');
@@ -85,7 +77,7 @@ export function Editor({ id, models, templates, pages, hosting, onBack, onChange
   // Bridge criada por etapas: abre na primeira que falta.
   const flow = page?.kind === 'bridge' && !!page.inputs?.flow;
   const done = flow ? stepsDone(page, funnel.vsl) : [];
-  const step = flow ? chosenStep || [1, 2, 3].find(n => !done.includes(n)) || 4 : 0;
+  const step = flow ? chosenStep || [1, 2, 3, 4].find(n => !done.includes(n)) || 5 : 0;
   const go = (n: number) => { setError(''); setView('previa'); setChosenStep(n); window.scrollTo({ top: 0 }); };
   const show = !flow || step === 1 ? view : '';
   const approve = async () => {
@@ -123,11 +115,11 @@ export function Editor({ id, models, templates, pages, hosting, onBack, onChange
 
       {page.status !== 'gerando' && page.html && <>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {show ? <Seg label="Parte" value={view} onChange={setView} options={[{ key: 'previa', label: 'Prévia' }, { key: 'html', label: 'HTML' }, { key: 'auditoria', label: 'Auditar copy' }, ...(hasFunnel && !flow ? [{ key: 'funil' as const, label: 'Funil' }] : []), ...(flow ? [] : [{ key: 'publicar' as const, label: 'Publicar' }])]} /> : <span />}
+          {show ? <Seg label="Parte" value={view} onChange={setView} options={[{ key: 'previa', label: 'Prévia' }, { key: 'html', label: 'HTML' }, { key: 'auditoria', label: 'Auditar e corrigir' }, ...(flow ? [] : [{ key: 'imagens' as const, label: 'Imagens' }]), ...(hasFunnel && !flow ? [{ key: 'funil' as const, label: 'Funil' }] : []), ...(flow ? [] : [{ key: 'publicar' as const, label: 'Publicar' }])]} /> : <span />}
           <div className="flex flex-wrap gap-2">
             {dirty && <button onClick={save} disabled={saving} className={`${cls.btn} ${cls.primary}`}>{saving ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Salvar</button>}
-            {flow && step === 1 && <button onClick={approve} disabled={busy !== ''} className={`${cls.btn} ${cls.primary}`}>{busy === 'approve' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {page.inputs?.copyOk ? 'Seguir para os dados' : 'Aprovar a copy'}</button>}
-            {(!flow || step === 4) && <><CopyHtml html={output} />
+            {flow && step === 1 && <button onClick={approve} disabled={busy !== ''} className={`${cls.btn} ${cls.primary}`}>{busy === 'approve' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {page.inputs?.copyOk ? 'Seguir para as imagens' : 'Aprovar a copy'}</button>}
+            {(!flow || step === 5) && <><CopyHtml html={output} />
             <button onClick={download} className={`${cls.btn} ${cls.secondary}`}><Download size={15} aria-hidden="true" /> Baixar .html</button></>}
             <button onClick={duplicate} className={`${cls.btn} ${cls.secondary}`}><Copy size={15} aria-hidden="true" /> Duplicar</button>
             <button onClick={remove} className={`${cls.btn} ${cls.quiet} hover:text-neg`}><Trash2 size={15} aria-hidden="true" /> Apagar</button>
@@ -136,7 +128,7 @@ export function Editor({ id, models, templates, pages, hosting, onBack, onChange
 
         {show === 'previa' && <>
           {flow && step === 1 && page.inputs?.copyOk && <Notice tone="ok">Copy aprovada. Se mudar alguma coisa com a IA, aprove de novo.</Notice>}
-          <Previa html={html} portal={page.inputs?.portal || ''} />
+          <Previa html={resolveImages(html, page.inputs?.images)} portal={page.inputs?.portal || ''} />
           {page.model && page.template_key && <Ajuste page={page} prepare={prepare} reload={load} />}
         </>}
 
@@ -147,25 +139,14 @@ export function Editor({ id, models, templates, pages, hosting, onBack, onChange
           </div>
         )}
 
-        {show === 'auditoria' && (
-          <div className={`${cls.card} p-4 grid gap-3`}>
-            <p className={cls.help}>A IA lê a copy com a sua skill de auditoria (escorregador invisível) e a Master Copywriter, dá nota, aponta os erros e entrega as correções.</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <select value={auditModel} onChange={e => setAuditModel(e.target.value)} className={`${cls.input} h-9`} aria-label="IA da auditoria">
-                {models.map((m: any) => <option key={m.id} value={m.id}>{m.label}</option>)}
-              </select>
-              <button onClick={runAudit} disabled={busy === 'audit'} className={`${cls.btn} ${cls.primary} h-9`}>{busy === 'audit' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Wand2 size={15} aria-hidden="true" />} Auditar copy</button>
-              {audit && <span className={cls.help}>{audit.model} · {usd(audit.cost)}</span>}
-            </div>
-            {audit && <pre className="whitespace-pre-wrap text-[13px] text-ink-muted font-sans leading-relaxed">{audit.audit}</pre>}
-          </div>
-        )}
+        {show === 'auditoria' && <Auditoria page={page} models={models} prepare={prepare} reload={load} onPreview={() => setView('previa')} />}
+        {(show === 'imagens' || (flow && page.status === 'pronta' && step === 2)) && <Imagens page={page} html={html} imageModels={imageModels} prepare={prepare} reload={load} onDone={flow ? () => go(3) : undefined} />}
 
-        {flow && page.status === 'pronta' && step === 2 && <EtapaDados page={page} vsl={funnel.vsl} prepare={prepare} reload={load} onDone={() => go(3)} />}
-        {flow && page.status === 'pronta' && step === 3 && <EtapaVsl page={page} vsl={funnel.vsl} pages={pages} templates={templates} models={models} prepare={prepare} reload={load} onOpen={onOpen} onDone={() => go(4)} />}
-        {(show === 'funil' || (flow && step === 4 && funnel.vsl)) && <Funil page={page} html={resolveLogo(html, page.inputs?.portal || '')} {...funnel} pages={pages} hosting={hosting} prepare={prepare} reload={load} onOpen={onOpen} onCreate={s => (flow ? go(3) : onCreate(s))} />}
+        {flow && page.status === 'pronta' && step === 3 && <EtapaDados page={page} vsl={funnel.vsl} prepare={prepare} reload={load} onDone={() => go(4)} />}
+        {flow && page.status === 'pronta' && step === 4 && <EtapaVsl page={page} vsl={funnel.vsl} pages={pages} templates={templates} models={models} prepare={prepare} reload={load} onOpen={onOpen} onDone={() => go(5)} />}
+        {(show === 'funil' || (flow && step === 5 && funnel.vsl)) && <Funil page={page} html={finishPage(html, page.inputs)} {...funnel} pages={pages} hosting={hosting} prepare={prepare} reload={load} onOpen={onOpen} onCreate={s => (flow ? go(4) : onCreate(s))} />}
 
-        {(show === 'publicar' || (flow && step === 4 && !funnel.vsl)) && <Publish page={page} name={name} dirty={!!dirty} save={save} onDone={async () => { await load(); onChanged(); }} />}
+        {(show === 'publicar' || (flow && step === 5 && !funnel.vsl)) && <Publish page={page} name={name} dirty={!!dirty} save={save} onDone={async () => { await load(); onChanged(); }} />}
       </>}
     </div>
   );

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, CloudUpload, Copy, Download, ExternalLink, FolderArchive, Link2, Loader2, Sparkles } from 'lucide-react';
 import { VSL_TOKEN, cleanDomain, folderFromLink, folderSlug, linkDomain, makeZip, needsVsl, pageAddress, resolveVsl, sameDomain } from '@/lib/pages/funnel';
+import { finishPage } from '@/lib/pages/images';
 import { api, cls, ErrorBox, Field, Notice, post, Text } from './shared';
 
 export function saveFile(name: string, data: BlobPart, type = 'text/html') {
@@ -127,7 +128,7 @@ function BridgeSide({ page, html, vsl, vslAddress, pages, hosting, prepare, relo
   // Sem domínio, as pastas apontam uma para a outra: funciona se as duas ficarem lado a lado.
   const zip = () => saveFile(`${f}.zip`, makeZip([
     { path: `${f}/index.html`, text: resolveVsl(html, d ? pageAddress(d, vf) : `../${vf}/index.html`) },
-    { path: `${vf}/index.html`, text: vsl.html },
+    { path: `${vf}/index.html`, text: finishPage(vsl.html, vsl.inputs) },
   ]) as BlobPart, 'application/zip');
 
   return (
@@ -198,7 +199,7 @@ function BridgeSide({ page, html, vsl, vslAddress, pages, hosting, prepare, relo
           {done && <Notice tone="ok">{[['Bridge', done.bridge], ['VSL', done.vsl]].map(([n, r]: any) => <span key={n} className="block">{n}: <a href={r.url} target="_blank" rel="noopener noreferrer" className="underline font-medium inline-flex items-center gap-1 break-all">{r.url} <ExternalLink size={13} aria-hidden="true" /></a>{r.skipped ? ` · ${r.skipped} imagens ficaram no endereço original` : ''}</span>)}</Notice>}
           {done?.staleBridges?.length > 0 && <Notice tone="warn">A VSL mudou de endereço. Publique de novo: {done.staleBridges.join(', ')}.</Notice>}
           <div className="grid sm:grid-cols-2 gap-3 border-t border-line pt-4">
-            {[{ t: 'Só a bridge', h: d && vf && !(link0 && !sameDomain(linkDomain(link0), d)) ? resolveVsl(html, pageAddress(d, vf)) : vslAddress ? resolveVsl(html, vslAddress) : null, n: f }, { t: 'Só a VSL', h: vsl.html || null, n: vf }].map(x => (
+            {[{ t: 'Só a bridge', h: d && vf && !(link0 && !sameDomain(linkDomain(link0), d)) ? resolveVsl(html, pageAddress(d, vf)) : vslAddress ? resolveVsl(html, vslAddress) : null, n: f }, { t: 'Só a VSL', h: vsl.html ? finishPage(vsl.html, vsl.inputs) : null, n: vf }].map(x => (
               <div key={x.t} className="grid gap-2 content-start">
                 <span className="text-[13px] font-medium text-ink">{x.t}</span>
                 <div className="flex flex-wrap gap-2">

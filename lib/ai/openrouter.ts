@@ -239,6 +239,33 @@ export async function askText(call: AiTextCall): Promise<{ text: string; model: 
   throw last;
 }
 
+/** Cria uma imagem. Sem reserva automática: outra IA teria outro preço e outro estilo. */
+export async function askImage(call: { fn: AiFunction; userId: string; model: string; prompt: string; ratio: string; params?: Record<string, any> }): Promise<{ bytes: Uint8Array; cost: number }> {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) throw new Error('OPENROUTER_API_KEY não configurada');
+  const started = Date.now();
+  let usage: any = {};
+  const log = { fn: call.fn, userId: call.userId, system: '', user: '' } as AiCall;
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/images', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': appUrl(), 'X-Title': 'Autometrics' },
+      body: JSON.stringify({ model: call.model, prompt: call.prompt, aspect_ratio: call.ratio, n: 1, ...call.params }),
+      signal: AbortSignal.timeout(280_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    usage = body.usage || {};
+    if (!res.ok) throw new Error(body?.error?.message || `OpenRouter ${res.status}`);
+    const data = body.data?.[0]?.b64_json;
+    if (!data) throw new Error('A IA não devolveu imagem. Mude a descrição e tente de novo.');
+    await logUsage(log, call.model, usage, true, null);
+    return { bytes: new Uint8Array(Buffer.from(String(data), 'base64')), cost: Number(usage.cost) || 0 };
+  } catch (e: any) {
+    await logUsage(log, call.model, usage, false, `${e.message} (${Date.now() - started} ms)`);
+    throw e;
+  }
+}
+
 /** Saldo e gasto da chave do OpenRouter (o que aparece em openrouter.ai/settings/credits). */
 export async function openRouterBalance(): Promise<{ credits: number | null; used: number | null; keyLimit: number | null; keyRemaining: number | null; day: number | null; week: number | null; month: number | null } | null> {
   const key = process.env.OPENROUTER_API_KEY;

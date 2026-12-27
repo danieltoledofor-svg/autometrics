@@ -60,7 +60,7 @@ export function absolutize(html: string, base: string): string {
 const VTURB_SRC = /converteai\.net|vturb\.com|cdn\.vturb/i;
 
 /** Fim do elemento que abre em `start` (conta as tags de mesmo nome aninhadas). */
-function elementEnd(html: string, start: number, tag: string): number {
+export function elementEnd(html: string, start: number, tag: string): number {
   const re = new RegExp(`<${tag}\\b|</${tag}\\s*>`, 'gi');
   re.lastIndex = start + 1;
   let depth = 1, m: RegExpExecArray | null;
@@ -169,24 +169,32 @@ export function injectFlow(html: string, raw?: string | null): string {
   return `${code}\n${out}`;
 }
 
-/** Aplica as trocas pedidas à IA. Trecho que não existe, que se repete ou que mexe em script/player fica de fora. */
-export function applyEdits(html: string, answer: string): { html: string; done: number; missed: number; notes: string } {
+/**
+ * Aplica as trocas pedidas à IA. Trecho que não existe, que se repete ou que mexe em script/player fica de fora.
+ * O número em ===TROCAR 3=== diz a qual ponto do pedido a troca responde (points).
+ */
+export function applyEdits(html: string, answer: string): { html: string; done: number; missed: number; notes: string; points: Record<string, { done: number; missed: number }> } {
   const text = answer.replace(/\r/g, '');
-  const re = /===TROCAR===\n?([\s\S]*?)\n?===POR===\n?([\s\S]*?)\n?===FIM===/g;
-  const notes = text.split('===TROCAR===')[0].trim().slice(0, 1500);
-  const guarded = /<\/?script\b|vturb/i;
+  const re = /===TROCAR(?:[ \t]+(\d+))?[ \t]*===\n?([\s\S]*?)\n?===POR===\n?([\s\S]*?)\n?===FIM===/g;
+  const notes = text.split('===TROCAR')[0].trim().slice(0, 1500);
+  const guarded = /<\/?script\b|vturb|data-am-bg/i;
+  const points: Record<string, { done: number; missed: number }> = {};
+  const count = (n: string | undefined, k: 'done' | 'missed') => { if (n) (points[n] ||= { done: 0, missed: 0 })[k]++; };
   let out = html, done = 0, missed = 0, m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
-    const from = m[1].trim(), to = m[2].trim();
-    if (!from || guarded.test(from) || guarded.test(to)) { missed++; continue; }
+    const from = m[2].trim();
+    let to = m[3].trim();
+    if (!from || guarded.test(from) || guarded.test(to)) { missed++; count(m[1], 'missed'); continue; }
+    // Lugar de imagem dentro do trecho trocado: a marca continua na página.
+    for (const place of from.match(/<!--am-img:[\w-]+-->/g) || []) if (!to.includes(place)) to += place;
     // Espaços e quebras de linha podem vir diferentes; o resto tem de ser idêntico.
     const loose = new RegExp(from.split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'g');
     const hits = [...out.matchAll(loose)];
-    if (hits.length !== 1) { missed++; continue; }
+    if (hits.length !== 1) { missed++; count(m[1], 'missed'); continue; }
     out = out.slice(0, hits[0].index!) + to + out.slice(hits[0].index! + hits[0][0].length);
-    done++;
+    done++; count(m[1], 'done');
   }
-  return { html: out, done, missed, notes };
+  return { html: out, done, missed, notes, points };
 }
 
 // ── Leitura para o formulário ────────────────────────────────────────────────

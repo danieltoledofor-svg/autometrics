@@ -4,17 +4,18 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, Link2, Loader2, RefreshCw, Sparkles, Undo2, Wand2 } from 'lucide-react';
 import { SHARED_FIELDS, folderFromLink, fullTranscript, resolveLogo, resolveVsl, withDomain } from '@/lib/pages/funnel';
 import { removeTrackers } from '@/lib/pages/html';
+import { resolveImages } from '@/lib/pages/images';
 import { cls, ErrorBox, Field, Notice, post, Seg, Text, Area, usd } from './shared';
 import { badFlow, FlowField, isPlayerOnly, modeFor, VSL_EMPTY, VslFields } from './Campos';
 import { Headlines, HEADLINE_EMPTY } from './Headlines';
 import { EscolhaModelo, JanelaExemplo } from './Exemplo';
 
-const NAMES = ['Copy', 'Dados da página', 'Página da VSL', 'Publicar'];
+const NAMES = ['Copy', 'Imagens', 'Dados da página', 'Página da VSL', 'Publicar'];
 
 /** Onde a bridge está: cada etapa só abre depois da anterior. */
 export function Etapas({ current, done, onGo }: { current: number; done: number[]; onGo?: (n: number) => void }) {
   return (
-    <ol aria-label="Etapas" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    <ol aria-label="Etapas" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
       {NAMES.map((name, i) => {
         const n = i + 1, ok = done.includes(n), on = current === n;
         const open = !!onGo && Array.from({ length: i }, (_, k) => k + 1).every(k => done.includes(k));
@@ -35,7 +36,8 @@ export function Etapas({ current, done, onGo }: { current: number; done: number[
 /** Quais etapas da bridge já estão feitas. */
 export function stepsDone(page: any, vsl: any): number[] {
   const i = page.inputs || {};
-  return [i.copyOk && 1, i.dataOk && 2, (i.vslSkip || (vsl?.status === 'pronta' && vsl.html)) && 3, page.published_url && 4].filter(Boolean) as number[];
+  // Página anterior à etapa de imagens que já passou por ela: não volta atrás.
+  return [i.copyOk && 1, (i.imagesOk ?? i.dataOk) && 2, i.dataOk && 3, (i.vslSkip || (vsl?.status === 'pronta' && vsl.html)) && 4, page.published_url && 5].filter(Boolean) as number[];
 }
 
 /** Prévia sem os scripts do Autometrics e da FlowTracking: abrir a prévia não pode virar visita. */
@@ -88,7 +90,7 @@ export function Ajuste({ page, prepare, reload }: { page: any; prepare?: () => P
   );
 }
 
-/** Etapa 2: domínio, logo, link dos botões e rastreamento. Nada aqui chama a IA. */
+/** Etapa 3: domínio, logo, link dos botões e rastreamento. Nada aqui chama a IA. */
 export function EtapaDados({ page, vsl, prepare, reload, onDone }: { page: any; vsl: any; prepare: () => Promise<boolean>; reload: () => Promise<any>; onDone: () => void }) {
   const i = page.inputs || {};
   const [f, setF] = useState({ domain: i.domain || '', portal: i.portal || '', ctaUrl: i.ctaUrl || vsl?.published_url || '', flowScript: i.flowScript || '' });
@@ -125,7 +127,7 @@ export function EtapaDados({ page, vsl, prepare, reload, onDone }: { page: any; 
   );
 }
 
-/** Etapa 3: escolher a página da VSL. Nova (a IA lê a bridge aprovada), uma que já existe, ou só o link. */
+/** Etapa 4: escolher a página da VSL. Nova (a IA lê a bridge aprovada), uma que já existe, ou só o link. */
 export function EtapaVsl({ page, vsl, pages, templates, models, prepare, reload, onOpen, onDone }: {
   page: any; vsl: any; pages: any[]; templates: any[]; models: any[]; prepare: () => Promise<boolean>; reload: () => Promise<any>; onOpen: (id: string) => void; onDone: () => void;
 }) {
@@ -187,7 +189,7 @@ export function EtapaVsl({ page, vsl, pages, templates, models, prepare, reload,
         {vsl.notes && vsl.status === 'pronta' && <details><summary className="text-[13px] font-medium text-ink cursor-pointer">Notas da IA</summary><pre className="mt-2 whitespace-pre-wrap text-[13px] text-ink-muted font-sans leading-relaxed">{vsl.notes}</pre></details>}
       </div>
       {vsl.status === 'pronta' && <>
-        <Previa html={vsl.html} portal={vsl.inputs?.portal || ''} title="Prévia da VSL" />
+        <Previa html={resolveImages(vsl.html, vsl.inputs?.images)} portal={vsl.inputs?.portal || ''} title="Prévia da VSL" />
         {vsl.model && <Ajuste page={vsl} reload={reload} />}
       </>}
     </div>

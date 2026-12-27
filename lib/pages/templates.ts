@@ -138,8 +138,24 @@ export const REVISE_FORMAT = [
   'A página já está pronta. Faça SÓ o que o usuário pediu, no idioma da página e no mesmo tom. Não faça perguntas.',
   'Comece com uma frase curta em português dizendo o que mudou. Depois, para cada trecho, escreva exatamente:',
   '===TROCAR===', '(trecho copiado do HTML, idêntico, curto e que apareça uma vez só; inclua as tags quando precisar)', '===POR===', '(trecho novo)', '===FIM===',
-  'Troque o mínimo necessário: não reescreva seções que o pedido não cita. Nunca mexa em scripts, no player da VTurb, em {{URL_DA_VSL}} nem em {{NOME_DA_LOGO}}.',
+  'Troque o mínimo necessário: não reescreva seções que o pedido não cita. Nunca mexa em scripts, no player da VTurb, em {{URL_DA_VSL}}, em {{NOME_DA_LOGO}}, nos comentários <!--am-img:…--> nem no atributo data-am-bg (são os lugares das imagens).',
   'Sem promessa de cura, sem nome de remédio, sem celebridade ou médico famoso, sem depoimento ou número inventado, mesmo que o pedido leve a isso; nesse caso, explique na frase inicial.',
 ].join('\n');
 
-export const AUDIT_FORMAT = 'Responda em português, em markdown curto: nota de 0 a 10, os erros mais graves primeiro (com o trecho da página), e para cada um a correção pronta para colar. Termine com 3 ganchos alternativos (dor, curiosidade, quebra de padrão).';
+/** Auditoria em pontos separados: cada um vira um item que dá para marcar, mudar e corrigir na tela. */
+export const AUDIT_FORMAT = [
+  'Ignore o formato de resposta pedido acima e responda SÓ com JSON válido, sem markdown:',
+  '{"nota":7.5,"resumo":"2 ou 3 frases em português","pontos":[{"titulo":"nome curto do erro, em português","gravidade":"alta","secao":"parte da página, em português","trecho":"trecho copiado da página, idêntico, com até 300 caracteres","problema":"por que atrapalha, em português, 1 ou 2 frases","correcao":"o texto novo, pronto para entrar no lugar do trecho, no idioma da página","correcao_pt":"a correção em português"}],"ganchos":[{"tipo":"dor","texto":"no idioma da página","pt":"em português"}]}',
+  'De 3 a 10 pontos, do mais grave para o menos grave (gravidade: alta, media ou baixa), um problema por ponto. Se a correção não for uma troca de texto (mudar de lugar, tirar uma parte), escreva em "correcao" a instrução em português e deixe "correcao_pt" vazia.',
+  'Os 3 ganchos são alternativas para a abertura: dor, curiosidade e quebra de padrão.',
+  'Na correção, use só fatos da transcrição ou da página: não invente número, estudo, nome nem depoimento. Sem promessa de cura, sem nome de remédio e sem famoso. Página de anúncio não pode prometer resultado garantido.',
+].join('\n');
+
+/** Pedido de correção com os pontos da auditoria que o usuário marcou. */
+export function fixRequest(points: { titulo: string; trecho: string; problema: string; correcao: string }[], extra: string) {
+  return [
+    'Corrija os pontos abaixo. Em cada troca, ponha o número do ponto na primeira linha: ===TROCAR 1===, ===TROCAR 2=== e assim por diante (o número 0 é o pedido extra). Um ponto pode ter mais de uma troca. Use a correção indicada como está, só ajustando o encaixe com o resto da frase; se for uma instrução, siga a instrução.',
+    ...points.map((p, i) => `\n### Ponto ${i + 1}: ${p.titulo}\nTrecho: ${p.trecho || '(sem trecho)'}\nProblema: ${p.problema}\nCorreção: ${p.correcao}`),
+    extra ? `\n### Pedido extra (número 0)\n${extra}` : '',
+  ].filter(Boolean).join('\n');
+}
