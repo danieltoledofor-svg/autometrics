@@ -11,9 +11,9 @@ import { listSites, uploadFiles, safePath, type HostingerSite } from '@/lib/page
 import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, needsLogo, resolveLogo, LOGO_TOKEN, folderSlug, pageAddress } from '@/lib/pages/funnel';
 import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, AUDIT_FORMAT, REVISE_FORMAT, fixRequest, LANGS, headlinesPrompt, readJson, type Template } from '@/lib/pages/templates';
 
-import { finishPage, hasPlace, imagePrompt, IMAGE_MODELS, IMAGES_PLAN, isBusy, numberBlocks, placeImages, RATIOS, removePlace, type PageImage } from '@/lib/pages/images';
+import { finishPage, hasPlace, imagePrompt, IMAGE_MODELS, IMAGES_PLAN, isBusy, numberBlocks, placeImages, RATIOS, removePlace, type PageImage, canMake, COMBINE, isCollage, MAX_REFS, MAX_REFS_PER_IMAGE, refsOf, type RefImage } from '@/lib/pages/images';
 import { avoidRule, bannedOf, DEFAULT_RULES, findAvoid, hasAvoid, maskAvoid, namesOf, withDecisions, type Decisions, type PageRule, type Rule } from '@/lib/pages/avoid';
-import { storeImage, downloadImage } from '@/lib/pages/imageStore';
+import { collage, downloadImage, refForAi, storeImage } from '@/lib/pages/imageStore';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -26,7 +26,7 @@ export const maxDuration = 300;
  * GET  ?view=sites           sites da Hostinger
  * GET  ?view=cost            gasto da IA nas páginas + saldo do OpenRouter
  * POST { action, ... }       clone_read, clone_save, headlines, translate_headline, generate, revise, rewrite, undo, step, audit, fix, save, delete,
- *                            images_plan, images_generate, image_set, image_save, image_remove,
+ *                            images_plan, images_generate, image_ref_add, image_ref_remove, image_set, image_save, image_remove,
  *                            template_save, template_delete, hosting_save, hosting_remove, publish,
  *                            rules_save (lista da conta), rules_decide (o que vale numa página),
  *                            link (bridge → VSL), vsl_address, publish_funnel (as duas de uma vez)
@@ -483,20 +483,25 @@ export async function POST(request: Request) {
         const m = IMAGE_MODELS.find(x => x.id === body.model) || IMAGE_MODELS[0];
         const ids: string[] = (Array.isArray(body.slots) ? body.slots : []).map(String).slice(0, 10);
         let jobs: PageImage[] = [];
+        let library: RefImage[] = [];
         await patchPage(db, uid, String(body.id), cur => {
           const images: PageImage[] = cur.inputs.images || [];
-          jobs = images.filter(x => ids.includes(x.id) && x.prompt.trim() && !isBusy(x));
+          library = cur.inputs.refs || [];
+          jobs = images.filter(x => ids.includes(x.id) && canMake(x, library) && !isBusy(x));
           return { inputs: { ...cur.inputs, images: images.map(x => (jobs.includes(x) ? { ...x, busy: Date.now(), error: undefined } : x)) } };
         });
-        if (!jobs.length) return bad('Descreva a imagem antes de criar.');
+        if (!jobs.length) return bad('Descreva a imagem antes de criar. Para a colagem, escolha pelo menos duas referências.');
         after(async () => {
           const one = async (job: PageImage) => {
             let cost = 0;
             try {
-              const made = await askImage({ fn: 'paginas', userId: uid, model: m.id, prompt: imagePrompt(job.prompt), ratio: job.ratio, params: m.params });
+              const refs = refsOf(job, library);
+              const exact = isCollage(job, library);
+              const made = exact ? { bytes: await collage(refs.map(r => r.url), job.ratio), cost: 0 }
+                : await askImage({ fn: 'paginas', userId: uid, model: m.id, prompt: imagePrompt(job.prompt, refs.length, job.combine), ratio: job.ratio, params: m.params, refs: await Promise.all(refs.map(r => refForAi(r.url))) });
               cost = made.cost;
               const file = await storeImage(db, uid, String(body.id), made.bytes);
-              await patchPage(db, uid, String(body.id), cur => ({ inputs: withImage(cur.inputs, job.id, { ...file, model: m.label, cost }), cost_usd: Number(cur.cost_usd || 0) + cost }));
+              await patchPage(db, uid, String(body.id), cur => ({ inputs: withImage(cur.inputs, job.id, { ...file, model: exact ? 'Colagem' : m.label, cost }), cost_usd: Number(cur.cost_usd || 0) + cost }));
             } catch (e: any) {
               await patchPage(db, uid, String(body.id), cur => ({ inputs: editImage(cur.inputs, job.id, { busy: undefined, error: String(e?.message || e).slice(0, 300) }), cost_usd: Number(cur.cost_usd || 0) + cost })).catch(() => {});
             }
@@ -504,6 +509,26 @@ export async function POST(request: Request) {
           for (let n = 0; n < jobs.length; n += 3) await Promise.all(jobs.slice(n, n + 3).map(one));
         });
         return NextResponse.json({ ok: true, count: jobs.length });
+      }
+      // Referências: imagens do usuário que servem de base para as que serão criadas.
+      case 'image_ref_add': {
+        const { data: page } = await db.from('pages').select('inputs').eq('id', body.id).eq('user_id', uid).maybeSingle();
+        if (!page) return bad('Página não encontrada.', 404);
+        const full = `Cabem até ${MAX_REFS} referências por página. Apague uma para enviar outra.`;
+        if ((page.inputs?.refs || []).length >= MAX_REFS) return bad(full);
+        const file = await storeImage(db, uid, String(body.id), body.data
+          ? new Uint8Array(Buffer.from(String(body.data).replace(/^data:[^,]*,/, ''), 'base64')) : await downloadImage(String(body.url || '')));
+        const ref: RefImage = { id: crypto.randomUUID().slice(0, 8), ...file };
+        await patchPage(db, uid, String(body.id), cur => ({ inputs: { ...cur.inputs, refs: [...(cur.inputs.refs || []), ref].slice(0, MAX_REFS) } }));
+        return NextResponse.json({ ref });
+      }
+      case 'image_ref_remove': {
+        const ref = String(body.ref);
+        await patchPage(db, uid, String(body.id), cur => ({ inputs: {
+          ...cur.inputs, refs: (cur.inputs.refs || []).filter((r: RefImage) => r.id !== ref),
+          images: (cur.inputs.images || []).map((x: PageImage) => (x.refs?.includes(ref) ? { ...x, refs: x.refs.filter(r => r !== ref) } : x)),
+        } }));
+        return NextResponse.json({ ok: true });
       }
       // Imagem do usuário: arquivo (base64), endereço, ou uma que já foi usada nesta página.
       case 'image_set': {
@@ -528,6 +553,8 @@ export async function POST(request: Request) {
         const patch: Partial<PageImage> = {};
         for (const [k, n] of [['prompt', 2000], ['alt', 300], ['caption', 300]] as const) if (typeof body[k] === 'string') patch[k] = body[k].trim().slice(0, n);
         if (RATIOS.includes(body.ratio)) patch.ratio = body.ratio;
+        if (Array.isArray(body.refs)) patch.refs = [...new Set<string>(body.refs.map(String))].slice(0, MAX_REFS_PER_IMAGE);
+        if (COMBINE.some(c => c.key === body.combine)) patch.combine = body.combine;
         await patchPage(db, uid, String(body.id), cur => ({ inputs: editImage(cur.inputs, String(body.slot), patch) }));
         return NextResponse.json({ ok: true });
       }

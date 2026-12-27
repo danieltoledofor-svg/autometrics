@@ -27,22 +27,44 @@ export interface PageImage {
   /** Quando a IA começou a criar (ms). Passado o limite, conta como parada. */
   busy?: number;
   error?: string;
+  /** Referências usadas nesta imagem, na ordem em que a descrição as chama (imagem 1, imagem 2). */
+  refs?: string[];
+  combine?: Combine;
 }
+
+/** Imagens enviadas pelo usuário para servir de base: ficam em inputs.refs e valem para todas as imagens da página. */
+export interface RefImage { id: string; url: string; w: number; h: number }
+export type Combine = 'cena' | 'colagem' | 'estilo';
+export const COMBINE: { key: Combine; label: string; help: string }[] = [
+  { key: 'cena', label: 'Juntar em uma cena', help: 'A IA cria uma imagem nova com o que aparece nas referências, seguindo a descrição. Pode chamar de "imagem 1", "imagem 2" na descrição.' },
+  { key: 'colagem', label: 'Colagem', help: 'Põe as fotos lado a lado, sem IA e sem custo. As fotos não são alteradas, só cortadas nas bordas para caber. A descrição não é usada.' },
+  { key: 'estilo', label: 'Só o estilo', help: 'A IA segue as cores, a luz e o jeito das referências, sem copiar o que aparece nelas.' },
+];
+export const MAX_REFS = 20;
+export const MAX_REFS_PER_IMAGE = 6;
+export const refsOf = (i: PageImage, library: RefImage[]) => (i.refs || []).map(id => library.find(r => r.id === id)).filter((r): r is RefImage => !!r);
+export const isCollage = (i: PageImage, library: RefImage[]) => i.combine === 'colagem' && refsOf(i, library).length > 0;
+/** Dá para criar? A colagem precisa de duas fotos; o resto, da descrição. */
+export const canMake = (i: PageImage, library: RefImage[]) => (isCollage(i, library) ? refsOf(i, library).length > 1 : !!i.prompt.trim());
 
 export const RATIOS = ['16:9', '3:2', '4:3', '1:1', '4:5'];
 export const isBusy = (i: PageImage) => !!i.busy && Date.now() - i.busy < 6 * 60_000;
 
-/** IAs de imagem (conferidas no OpenRouter em 27/12/2026). O preço é por imagem; o gasto real vem na resposta. */
-export const IMAGE_MODELS: { id: string; label: string; note: string; price: number; params: Record<string, any> }[] = [
-  { id: 'google/gemini-nano-banana-3', label: 'Nano Banana 3 (Google)', note: 'Padrão: foto realista, rápida e barata', price: 0.034, params: { resolution: '1K' } },
-  { id: 'bytedance-seed/seedream-5-5', label: 'Seedream 5.5', note: 'A mais barata; boa para testar ideias', price: 0.02, params: { resolution: '1.5K', output_format: 'jpeg' } },
-  { id: 'openai/gpt-image-2.6-sunburst', label: 'GPT Image 2.6 (ChatGPT)', note: 'A mais realista e detalhada; mais cara', price: 0.053, params: { quality: 'high', output_format: 'jpeg' } },
+/** IAs de imagem (conferidas no OpenRouter em 27/12/2026). O preço é por imagem, mais refPrice por referência (estimado no GPT); o gasto real vem na resposta. */
+export const IMAGE_MODELS: { id: string; label: string; note: string; price: number; refPrice: number; params: Record<string, any> }[] = [
+  { id: 'google/gemini-nano-banana-3', label: 'Nano Banana 3 (Google)', note: 'Padrão: foto realista, rápida e barata', price: 0.034, refPrice: 0, params: { resolution: '1K' } },
+  { id: 'bytedance-seed/seedream-5-5', label: 'Seedream 5.5', note: 'A mais barata; boa para testar ideias', price: 0.02, refPrice: 0.008, params: { resolution: '1.5K', output_format: 'jpeg' } },
+  { id: 'openai/gpt-image-2.6-sunburst', label: 'GPT Image 2.6 (ChatGPT)', note: 'A mais realista e detalhada; mais cara', price: 0.053, refPrice: 0.01, params: { quality: 'high', output_format: 'jpeg' } },
 ];
 
 /** Vale para toda imagem, seja qual for a descrição. */
-export const imagePrompt = (text: string) => `${text.trim()}
-
-Regras: imagem de matéria de site, natural e crível, sem cara de banco de imagens e sem pele de plástico. Sem nenhum texto, letra, número, logotipo, marca ou rótulo legível. Sem pessoa famosa ou parecida com alguém conhecido. Sem antes e depois, sem ferida, sangue, agulha ou nudez.`;
+export const imagePrompt = (text: string, refs = 0, combine: Combine = 'cena') => `${text.trim()}
+${!refs ? '' : combine === 'estilo' ? `
+${refs === 1 ? 'A imagem enviada é' : `As ${refs} imagens enviadas são`} só referência de estilo: siga as cores, a luz, o enquadramento e o acabamento. Não copie pessoas, objetos nem lugares.
+` : `
+${refs === 1 ? 'A imagem enviada é a referência (imagem 1). Ponha o que aparece nela na cena descrita,' : `As imagens enviadas são as referências, na ordem: ${Array.from({ length: refs }, (_, n) => `imagem ${n + 1}`).join(', ')}. Junte o que aparece nelas em uma única cena,`} com a mesma luz, perspectiva e escala, sem emendas nem quadros separados. Produtos, objetos, alimentos e lugares ficam iguais aos das referências. Pessoa que aparece em uma referência mantém o rosto, o corpo e a idade; não ponha na cena, ao lado dela, outra pessoa real de outra referência.
+`}
+Regras: imagem de matéria de site, natural e crível, sem cara de banco de imagens e sem pele de plástico. ${refs && combine !== 'estilo' ? 'Sem texto, logotipo ou marca além do que já está no produto das referências.' : 'Sem nenhum texto, letra, número, logotipo, marca ou rótulo legível.'} Sem pessoa famosa ou parecida com alguém conhecido. Sem antes e depois, sem ferida, sangue, agulha ou nudez.`;
 
 const mark = (id: string) => `<!--am-img:${id}-->`;
 const MARKS = /<!--am-img:([\w-]+)-->/g;

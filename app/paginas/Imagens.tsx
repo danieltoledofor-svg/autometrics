@@ -3,8 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ImagePlus, Link2, Loader2, MapPin, Sparkles, Trash2, Upload } from 'lucide-react';
 import { findImages } from '@/lib/pages/html';
-import { hasPlace, isBusy, RATIOS, resolveImages, type PageImage } from '@/lib/pages/images';
-import { cls, ErrorBox, Field, Notice, post, Text, usd } from './shared';
+import { canMake, COMBINE, hasPlace, isBusy, isCollage, MAX_REFS, MAX_REFS_PER_IMAGE, RATIOS, refsOf, resolveImages, type PageImage, type RefImage } from '@/lib/pages/images';
+import { cls, ErrorBox, Field, Notice, post, Seg, Text, usd } from './shared';
 import { Previa } from './Etapas';
 
 const area = 'px-3 py-2 rounded-lg bg-surface-1 border border-line-strong text-[13px] text-ink placeholder:text-ink-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand w-full leading-relaxed';
@@ -19,11 +19,11 @@ async function shrink(file: File): Promise<string> {
   return c.toDataURL('image/webp', 0.92);
 }
 
-function FileButton({ label, onFile, disabled }: { label: string; onFile: (f: File) => void; disabled?: boolean }) {
+function FileButton({ label, onFile, onFiles, disabled }: { label: string; onFile?: (f: File) => void; onFiles?: (f: File[]) => void; disabled?: boolean }) {
   return (
     <label className={`${cls.btn} ${cls.secondary} cursor-pointer focus-within:ring-2 focus-within:ring-brand ${disabled ? 'opacity-40 pointer-events-none' : ''}`}>
       <Upload size={15} aria-hidden="true" /> {label}
-      <input type="file" accept="image/*" disabled={disabled} className="sr-only" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
+      <input type="file" accept="image/*" multiple={!!onFiles} disabled={disabled} className="sr-only" onChange={e => { const f = [...(e.target.files || [])]; e.target.value = ''; if (!f.length) return; if (onFiles) onFiles(f); else onFile?.(f[0]); }} />
     </label>
   );
 }
@@ -33,6 +33,7 @@ export function Imagens({ page, html, imageModels, prepare, reload, onDone }: { 
   const images: PageImage[] = page.inputs?.images || [];
   const slots = images.filter(i => i.mode !== 'troca');
   const gallery: any[] = page.inputs?.gallery || [];
+  const library: RefImage[] = page.inputs?.refs || [];
   const existing = useMemo(() => findImages(html).filter(u => !/ui-avatars\.com/.test(u)).slice(0, 40), [html]);
   const [model, setModel] = useState(imageModels[0]?.id);
   const [request, setRequest] = useState('');
@@ -81,9 +82,26 @@ export function Imagens({ page, html, imageModels, prepare, reload, onDone }: { 
     if (slots.some(i => !i.url) && !confirm('Procurar os lugares de novo? Os que ainda estão sem imagem são trocados.')) return;
     act('plan', () => ({ action: 'images_plan', request }));
   };
+  // Uma por vez: várias fotos juntas passariam do tamanho de um envio.
+  const addRefs = async (files: File[]) => {
+    const room = MAX_REFS - library.length;
+    setBusy('refs'); setError('');
+    let failed = '';
+    for (const f of files.slice(0, room)) {
+      try {
+        const { ok, body } = await post({ action: 'image_ref_add', id: page.id, data: await shrink(f) });
+        if (!ok) failed = body.error || 'Não foi possível enviar uma das imagens.';
+      } catch (e: any) { failed = e?.message || 'Não foi possível enviar uma das imagens.'; }
+    }
+    if (!failed && files.length > room) failed = `Cabem até ${MAX_REFS} referências por página. ${files.length - room} não foram enviadas.`;
+    setError(failed);
+    await reload();
+    setBusy('');
+  };
+  const priceOf = (i: PageImage) => (isCollage(i, library) ? 0 : (m?.price || 0) + (m?.refPrice || 0) * refsOf(i, library).length);
   const finish = async () => { if (await act('done', () => ({ action: 'step', step: 'imagens' }))) onDone?.(); };
 
-  const empty = slots.filter(i => !i.url && !isBusy(i) && hasPlace(html, i) && val(i).prompt.trim());
+  const empty = slots.filter(i => !i.url && !isBusy(i) && hasPlace(html, i) && canMake(val(i), library));
   const filled = slots.filter(i => i.url).length;
   const spin = <Loader2 size={15} className="animate-spin" aria-hidden="true" />;
   const locked = busy !== '';
@@ -107,7 +125,30 @@ export function Imagens({ page, html, imageModels, prepare, reload, onDone }: { 
             <Field label="IA que cria as imagens" help={m ? `${m.note} · cerca de ${usd(m.price)} por imagem` : ''}>
               <select value={model} onChange={e => setModel(e.target.value)} className={`${cls.input} h-10 w-full`}>{imageModels.map(x => <option key={x.id} value={x.id}>{x.label} · {usd(x.price)}</option>)}</select>
             </Field>
-            {empty.length > 1 && <button onClick={() => generate(empty)} disabled={locked} className={`${cls.btn} ${cls.primary} h-10 px-5 w-fit sm:mt-[22px]`}>{busy === 'todas' ? spin : <Sparkles size={16} aria-hidden="true" />} Criar as {empty.length} que faltam (cerca de {usd(empty.length * (m?.price || 0), 2)})</button>}
+            {empty.length > 1 && <button onClick={() => generate(empty)} disabled={locked} className={`${cls.btn} ${cls.primary} h-10 px-5 w-fit sm:mt-[22px]`}>{busy === 'todas' ? spin : <Sparkles size={16} aria-hidden="true" />} Criar as {empty.length} que faltam (cerca de {usd(empty.reduce((t, i) => t + priceOf(val(i)), 0), 2)})</button>}
+          </div>
+        )}
+      </div>
+      <div className={`${cls.card} p-4 grid gap-3`}>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 className={cls.h2}>Imagens de referência (opcional)</h2>
+            <p className={cls.help}>Envie fotos do produto, do ambiente ou do estilo que quer seguir. Depois, em cada imagem da página, marque quais usar e se é para juntar em uma cena ou fazer uma colagem. Elas não aparecem sozinhas na página.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <FileButton label="Enviar referências" disabled={locked || library.length >= MAX_REFS} onFiles={addRefs} />
+            <button onClick={() => { const url = prompt('Cole o endereço da imagem'); if (url?.trim()) act('reflink', () => ({ action: 'image_ref_add', url: url.trim() })); }} disabled={locked || library.length >= MAX_REFS} className={`${cls.btn} ${cls.secondary}`}><Link2 size={15} aria-hidden="true" /> Usar um link</button>
+          </div>
+        </div>
+        {(busy === 'refs' || busy === 'reflink') && <span className={`${cls.help} inline-flex items-center gap-1.5`}>{spin} Enviando</span>}
+        {library.length > 0 && (
+          <div className="flex flex-wrap gap-3">
+            {library.map((r, k) => (
+              <div key={r.id} className="grid gap-1 justify-items-center">
+                <img src={r.url} alt={`Referência ${k + 1}`} className="h-24 w-24 object-cover rounded-md border border-line bg-surface-2" />
+                <button onClick={() => { if (confirm('Apagar esta referência? As imagens já criadas com ela continuam na página.')) act(`r${r.id}`, () => ({ action: 'image_ref_remove', ref: r.id })); }} disabled={locked || working} aria-label={`Apagar a referência ${k + 1}`} className={`${cls.btn} ${cls.quiet} hover:text-neg`}><Trash2 size={14} aria-hidden="true" /> Apagar</button>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -115,6 +156,7 @@ export function Imagens({ page, html, imageModels, prepare, reload, onDone }: { 
 
       {slots.map((raw, n) => {
         const i = val(raw), making = isBusy(raw), placed = hasPlace(html, raw);
+        const used = refsOf(i, library), exact = isCollage(i, library), combine = i.combine || 'cena';
         return (
           <div key={i.id} className={`${cls.card} p-4 grid md:grid-cols-[280px_1fr] gap-4`}>
             <div className="grid gap-2 content-start">
@@ -133,13 +175,36 @@ export function Imagens({ page, html, imageModels, prepare, reload, onDone }: { 
               {raw.error && !making && <Notice tone="warn">A imagem não foi criada: {raw.error}</Notice>}
               {raw.busy && !making && <Notice tone="warn">A criação foi interrompida. Tente de novo.</Notice>}
               <Field label="Descrição da imagem (para a IA criar)"><textarea rows={3} value={i.prompt} onChange={e => edit(raw, { prompt: e.target.value })} className={area} /></Field>
+              {library.length > 0 && (
+                <div className="rounded-lg border border-line p-3 grid gap-2">
+                  <span className="text-[13px] font-medium text-ink">Referências desta imagem {used.length > 0 && <span className="text-ink-subtle font-normal">({used.length} de até {MAX_REFS_PER_IMAGE})</span>}</span>
+                  <div className="flex flex-wrap gap-2">
+                    {library.map((r, k) => {
+                      const at = used.findIndex(u => u.id === r.id), on = at >= 0;
+                      return (
+                        <button key={r.id} aria-pressed={on} aria-label={on ? `Tirar a referência ${k + 1}, usada como imagem ${at + 1}` : `Usar a referência ${k + 1}`} disabled={locked || making || (!on && used.length >= MAX_REFS_PER_IMAGE)}
+                          onClick={() => edit(raw, { refs: on ? used.filter(u => u.id !== r.id).map(u => u.id) : [...used.map(u => u.id), r.id] })}
+                          className={`relative h-16 w-16 rounded-md overflow-hidden border-2 disabled:opacity-40 ${on ? 'border-brand' : 'border-line hover:border-brand'}`}>
+                          <img src={r.url} alt="" className="w-full h-full object-cover" />
+                          {on && <span className="absolute top-0.5 left-0.5 h-5 min-w-5 px-1 rounded bg-brand text-white text-xs font-medium grid place-items-center">{at + 1}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {used.length > 0 && <>
+                    <Seg label="Como usar as referências" value={combine} onChange={v => { if (!locked && !making) edit(raw, { combine: v }); }} options={COMBINE} />
+                    <p className={cls.help}>{COMBINE.find(c => c.key === combine)?.help}</p>
+                    {exact && used.length < 2 && <p className="text-xs text-warn">Marque pelo menos duas referências para a colagem.</p>}
+                  </>}
+                </div>
+              )}
               <div className="grid sm:grid-cols-[1fr_110px] gap-3">
                 {i.mode === 'fundo' ? <p className={`${cls.help} self-center`}>Esta imagem vira a capa do vídeo, atrás do botão de play.</p>
                   : <Field label="Legenda (no idioma da página; vazia não aparece)"><Text value={i.caption} onChange={v => edit(raw, { caption: v })} /></Field>}
                 <Field label="Formato"><select value={i.ratio} onChange={e => edit(raw, { ratio: e.target.value })} className={`${cls.input} h-10 w-full`}>{RATIOS.map(r => <option key={r}>{r}</option>)}</select></Field>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button onClick={() => generate([raw])} disabled={locked || making || !i.prompt.trim()} className={`${cls.btn} ${cls.primary}`}>{busy === i.id ? spin : <Sparkles size={15} aria-hidden="true" />} {i.url ? 'Criar outra' : 'Criar com IA'}</button>
+                <button onClick={() => generate([raw])} disabled={locked || making || !canMake(i, library)} className={`${cls.btn} ${cls.primary}`}>{busy === i.id ? spin : <Sparkles size={15} aria-hidden="true" />} {exact ? 'Montar a colagem' : used.length ? `Criar com ${used.length} ${used.length === 1 ? 'referência' : 'referências'}` : i.url ? 'Criar outra' : 'Criar com IA'}</button>
                 <FileButton label="Enviar imagem" disabled={locked || making} onFile={f => act(`u${i.id}`, async () => ({ action: 'image_set', slot: i.id, data: await shrink(f) }))} />
                 <button onClick={() => { const url = prompt('Cole o endereço da imagem'); if (url?.trim()) act(`l${i.id}`, () => ({ action: 'image_set', slot: i.id, url: url.trim() })); }} disabled={locked || making} className={`${cls.btn} ${cls.secondary}`}><Link2 size={15} aria-hidden="true" /> Usar um link</button>
                 {edits[i.id] && <button onClick={async () => { setBusy('s'); if (await store(raw)) await reload(); setBusy(''); }} disabled={locked} className={`${cls.btn} ${cls.secondary}`}>Guardar mudança</button>}

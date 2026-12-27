@@ -34,3 +34,38 @@ export async function downloadImage(raw: string): Promise<Uint8Array> {
   if (buf.byteLength > 20_000_000) throw new Error('A imagem passa de 20 MB.');
   return buf;
 }
+
+const readStored = async (url: string) => {
+  const res = await fetch(url, { signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  if (!res?.ok) throw new Error('Não foi possível abrir uma das imagens de referência. Envie de novo.');
+  return new Uint8Array(await res.arrayBuffer());
+};
+
+/** Referência no formato que as três IAs aceitam: JPG de até 1280 px dentro do próprio pedido. */
+export async function refForAi(url: string): Promise<string> {
+  const sharp = (await import('sharp')).default;
+  const jpg = await sharp(await readStored(url)).flatten({ background: '#fff' }).resize({ width: 1280, height: 1280, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+  return `data:image/jpeg;base64,${jpg.toString('base64')}`;
+}
+
+/** Colagem exata, sem IA: as fotos em fileiras, com uma borda branca fina entre elas. */
+export async function collage(urls: string[], ratio: string): Promise<Uint8Array> {
+  const sharp = (await import('sharp')).default;
+  const [a, b] = ratio.split(':').map(Number);
+  const W = 1600, H = Math.round((W * b) / a), GAP = 12;
+  const wide = a > b;
+  const rows = ({ 2: wide ? [2] : [1, 1], 3: wide ? [3] : [1, 2], 4: [2, 2], 5: [2, 3], 6: [3, 3] } as Record<number, number[]>)[urls.length];
+  if (!rows) throw new Error('A colagem usa de 2 a 6 imagens.');
+  const files = await Promise.all(urls.map(readStored));
+  const parts: { input: Buffer; left: number; top: number }[] = [];
+  const cut = (total: number, n: number, k: number) => Math.round((k * (total + GAP)) / n);
+  let at = 0;
+  for (const [r, n] of rows.entries()) {
+    const top = cut(H, rows.length, r), height = cut(H, rows.length, r + 1) - GAP - top;
+    for (let c = 0; c < n; c++) {
+      const left = cut(W, n, c), width = cut(W, n, c + 1) - GAP - left;
+      parts.push({ left, top, input: await sharp(files[at++]).flatten({ background: '#fff' }).resize({ width, height, fit: 'cover', position: 'attention' }).png().toBuffer() });
+    }
+  }
+  return new Uint8Array(await sharp({ create: { width: W, height: H, channels: 3, background: '#fff' } }).composite(parts).png().toBuffer());
+}

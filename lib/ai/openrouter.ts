@@ -240,7 +240,7 @@ export async function askText(call: AiTextCall): Promise<{ text: string; model: 
 }
 
 /** Cria uma imagem. Sem reserva automática: outra IA teria outro preço e outro estilo. */
-export async function askImage(call: { fn: AiFunction; userId: string; model: string; prompt: string; ratio: string; params?: Record<string, any> }): Promise<{ bytes: Uint8Array; cost: number }> {
+export async function askImage(call: { fn: AiFunction; userId: string; model: string; prompt: string; ratio: string; params?: Record<string, any>; refs?: string[] }): Promise<{ bytes: Uint8Array; cost: number }> {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) throw new Error('OPENROUTER_API_KEY não configurada');
   const started = Date.now();
@@ -250,7 +250,7 @@ export async function askImage(call: { fn: AiFunction; userId: string; model: st
     const res = await fetch('https://openrouter.ai/api/v1/images', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': appUrl(), 'X-Title': 'Autometrics' },
-      body: JSON.stringify({ model: call.model, prompt: call.prompt, aspect_ratio: call.ratio, n: 1, ...call.params }),
+      body: JSON.stringify({ model: call.model, prompt: call.prompt, aspect_ratio: call.ratio, n: 1, ...call.params, ...(call.refs?.length ? { input_references: call.refs.map(url => ({ type: 'image_url', image_url: { url } })) } : {}) }),
       signal: AbortSignal.timeout(280_000),
     });
     const body = await res.json().catch(() => ({}));
