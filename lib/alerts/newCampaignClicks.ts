@@ -1,9 +1,11 @@
 /**
- * Regra da campanha nova com 30 cliques.
+ * Regra da campanha nova: hora de analisar.
  *
- * Campanha com até 3 dias de criada que chega a 30 cliques já tem dados para a
- * primeira análise: ela aparece em vermelho na Dashboard. Só contam os cliques
- * do dia da criação até 3 dias depois. Quem chega aos 30 mais tarde não avisa.
+ * Só vale para campanha criada a partir de RULE_START (dia do pedido). As que
+ * já existiam antes, ativas, pausadas ou ativadas de novo, ficam de fora.
+ *
+ * - chegou: somou 30 cliques do dia da criação até 3 dias depois.
+ * - devagar: completou 4 dias sem ter chegado aos 30 cliques nesse prazo.
  *
  * O dia da criação é a data de início no Google. Sem ela (conta ligada pelo
  * script), vale o dia em que a campanha entrou no painel, ou o primeiro dia
@@ -11,22 +13,25 @@
  */
 
 export const NEW_CAMPAIGN = {
-  /** Dias depois da criação em que os cliques ainda contam. */
+  /** Primeiro dia de criação que conta. */
+  ruleStart: '2026-12-28',
+  /** Dias depois da criação em que os cliques contam para o prazo. */
   maxAgeDays: 3,
   clicks: 30,
-  /** Sem ser marcado como visto, o aviso sai da tela estes dias depois de a campanha chegar aos 30 cliques. */
-  showDays: 3,
+  /** Sem ser marcado como visto, o aviso sai da tela quando a campanha completa estes dias. */
+  dropAfterDays: 30,
 };
 
 export interface ClickDay { date: string; clicks: number }
 
 export interface NewCampaignAlert {
+  kind: 'chegou' | 'devagar';
   /** Dia da criação (AAAA-MM-DD). */
   createdDay: string;
-  /** Dia em que a soma chegou aos 30 cliques. */
-  reachedDay: string;
-  /** Dias entre a criação e a chegada aos 30 cliques (0 = no mesmo dia). */
-  daysToReach: number;
+  /** Dias completos desde a criação. */
+  ageDays: number;
+  /** Dia em que a soma chegou aos 30 cliques (só em "chegou"). */
+  reachedDay: string | null;
 }
 
 /** Soma dias a uma data AAAA-MM-DD. */
@@ -44,14 +49,15 @@ export function creationDay(googleStart: string | null, addedDay: string, days: 
 }
 
 export function newCampaignAlert(createdDay: string, days: ClickDay[], today: string): NewCampaignAlert | null {
+  if (createdDay < NEW_CAMPAIGN.ruleStart) return null;
+  const ageDays = daysBetween(createdDay, today);
+  if (ageDays > NEW_CAMPAIGN.dropAfterDays) return null;
   const last = addDays(createdDay, NEW_CAMPAIGN.maxAgeDays);
   let sum = 0;
   for (const d of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
     if (d.date > last) break;
     sum += d.clicks;
-    if (sum < NEW_CAMPAIGN.clicks) continue;
-    if (daysBetween(d.date, today) > NEW_CAMPAIGN.showDays) return null;
-    return { createdDay, reachedDay: d.date, daysToReach: Math.max(0, daysBetween(createdDay, d.date)) };
+    if (sum >= NEW_CAMPAIGN.clicks) return { kind: 'chegou', createdDay, ageDays, reachedDay: d.date };
   }
-  return null;
+  return ageDays > NEW_CAMPAIGN.maxAgeDays ? { kind: 'devagar', createdDay, ageDays, reachedDay: null } : null;
 }

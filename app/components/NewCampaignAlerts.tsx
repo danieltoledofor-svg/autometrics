@@ -10,8 +10,9 @@ import { APP_CLOCK, appDay, dayInClock } from '@/lib/tracking/platformClock';
 import { NEW_CAMPAIGN, addDays, creationDay, newCampaignAlert, type NewCampaignAlert } from '@/lib/alerts/newCampaignClicks';
 
 /**
- * Campanha nova que chegou a 30 cliques: hora de analisar
- * (regra em lib/alerts/newCampaignClicks).
+ * Campanha nova para analisar: chegou a 30 cliques nos 3 primeiros dias, ou
+ * completou 4 dias sem chegar (regra em lib/alerts/newCampaignClicks).
+ * Campanha pausada não avisa: já foi tratada.
  *
  * Lê os próprios números, sem depender do período escolhido na Dashboard. O
  * aviso fica na tela até ser marcado como visto.
@@ -31,7 +32,8 @@ const br = (day: string) => day.slice(5).split('-').reverse().join('/');
 
 async function loadAlerts(userId: string): Promise<Item[] | null> {
   const today = appDay();
-  const since = addDays(today, -(NEW_CAMPAIGN.maxAgeDays + NEW_CAMPAIGN.showDays));
+  const oldest = addDays(today, -NEW_CAMPAIGN.dropAfterDays);
+  const since = oldest > NEW_CAMPAIGN.ruleStart ? oldest : NEW_CAMPAIGN.ruleStart;
   const { data: products, error } = await fetchAllRows(() => supabase
     .from('products')
     .select('id, name, currency, account_name, mcc_name, google_start_date, created_at, google_status, google_status_reasons, status')
@@ -56,6 +58,8 @@ async function loadAlerts(userId: string): Promise<Item[] | null> {
 
   const out: Item[] = [];
   for (const p of products) {
+    const status = resolveProductStatus(p).key;
+    if (status === 'pausado') continue;
     const list = byProduct.get(p.id) || [];
     const days = list.map(r => ({ date: String(r.date).slice(0, 10), clicks: Number(r.clicks || 0) }));
     const alert = newCampaignAlert(creationDay(p.google_start_date, dayInClock(APP_CLOCK, new Date(p.created_at)), days), days, today);
@@ -64,11 +68,11 @@ async function loadAlerts(userId: string): Promise<Item[] | null> {
     out.push({
       ...alert, id: p.id, name: p.name, account: p.account_name || '',
       mcc: p.mcc_name?.trim() ? p.mcc_name : 'Contas Individuais',
-      currency: p.currency || 'BRL', status: resolveProductStatus(p).key,
+      currency: p.currency || 'BRL', status,
       clicks: sum('clicks'), cost: sum('cost'), sales: sum('conversions'),
     });
   }
-  return out.sort((a, b) => b.reachedDay.localeCompare(a.reachedDay) || b.clicks - a.clicks);
+  return out.sort((a, b) => a.kind.localeCompare(b.kind) || b.createdDay.localeCompare(a.createdDay) || b.clicks - a.clicks);
 }
 
 export function NewCampaignAlerts({ userId, selectedMcc }: { userId?: string; selectedMcc: string }) {
@@ -105,18 +109,22 @@ export function NewCampaignAlerts({ userId, selectedMcc }: { userId?: string; se
       <div className="flex flex-wrap items-center gap-x-2 px-4 pt-3 pb-2 text-neg">
         <AlertTriangle size={15} aria-hidden="true" />
         <span className="text-[13px] font-medium">{open.length === 1 ? 'Campanha nova precisa ser analisada' : `Campanhas novas precisam ser analisadas · ${open.length}`}</span>
-        <span className="text-xs text-ink-subtle">chegou a {NEW_CAMPAIGN.clicks} cliques com até {NEW_CAMPAIGN.maxAgeDays} dias de criada</span>
       </div>
       {open.map(a => {
         const money = new Intl.NumberFormat(a.currency === 'BRL' ? 'pt-BR' : 'en-US', { style: 'currency', currency: a.currency }).format(a.cost);
         return (
           <div key={a.id} className="flex items-start gap-3 px-4 py-2 border-t border-neg/15">
             <div className="flex-1 min-w-0">
+              <div className="text-[11px] font-medium text-neg">
+                {a.kind === 'chegou'
+                  ? `Chegou a ${NEW_CAMPAIGN.clicks} cliques nos ${NEW_CAMPAIGN.maxAgeDays} primeiros dias`
+                  : `Está com ${a.ageDays} dias e não chegou a ${NEW_CAMPAIGN.clicks} cliques nos ${NEW_CAMPAIGN.maxAgeDays} primeiros`}
+              </div>
               <Link href={`/products/${a.id}`} target="_blank" rel="noopener noreferrer" className="text-[13px] font-medium break-words text-ink hover:underline">{a.name}</Link>
               <div className="text-xs text-ink-subtle">
-                {a.account ? `Conta ${a.account} · ` : ''}Criada em {br(a.createdDay)}, chegou a {NEW_CAMPAIGN.clicks} cliques {a.daysToReach === 0 ? 'no mesmo dia' : `em ${br(a.reachedDay)}`}.
-                {' '}Até agora: {a.clicks} cliques, custo {money}, {a.sales > 0 ? `${String(a.sales).replace('.', ',')} ${a.sales === 1 ? 'venda' : 'vendas'}` : 'nenhuma venda'}.
-                {a.status === 'pausado' ? ' Está pausada.' : a.status === 'suspenso' ? ' Está suspensa.' : ''}
+                {a.account ? `Conta ${a.account} · ` : ''}Criada em {br(a.createdDay)}{a.reachedDay ? `, chegou a ${NEW_CAMPAIGN.clicks} cliques ${a.reachedDay === a.createdDay ? 'no mesmo dia' : `em ${br(a.reachedDay)}`}` : ''}.
+                {' '}Até agora: {a.clicks} {a.clicks === 1 ? 'clique' : 'cliques'}, custo {money}, {a.sales > 0 ? `${String(a.sales).replace('.', ',')} ${a.sales === 1 ? 'venda' : 'vendas'}` : 'nenhuma venda'}.
+                {a.status === 'suspenso' ? ' Está suspensa.' : ''}
               </div>
             </div>
             <Link href={`/products/${a.id}`} target="_blank" rel="noopener noreferrer"

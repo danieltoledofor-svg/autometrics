@@ -1100,7 +1100,7 @@ export default function DashboardPage() {
           );
         })()}
 
-        {/* ── CAMPANHA NOVA COM 30 CLIQUES ── lib/alerts/newCampaignClicks */}
+        {/* ── CAMPANHA NOVA PARA ANALISAR ── lib/alerts/newCampaignClicks */}
         <NewCampaignAlerts userId={user?.id} selectedMcc={selectedMcc} />
 
         {/* ── REGRAS DE MARGEM ── */}
