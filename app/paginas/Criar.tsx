@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Sparkles } from 'lucide-react';
+import { Loader2, Plus, Sparkles } from 'lucide-react';
 import { SHARED_FIELDS, defaultVslLink, fullComments, fullTranscript, withDomain } from '@/lib/pages/funnel';
 import { pending, withDecisions, type Decisions } from '@/lib/pages/avoid';
 import { Restricoes } from './Restricoes';
@@ -70,13 +70,26 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
   const setDomain = (v: string) => setF(cur => withDomain(cur, v));
   const pick = (key: string) => { setTemplate(key); setF(cur => ({ ...cur, ...modeFor(key) })); };
 
+  // Só há o que recomeçar quando algo foi preenchido (o modo do botão muda sozinho com o modelo).
+  const filled = (Object.keys(EMPTY) as (keyof typeof EMPTY)[]).some(k => k !== 'ctaMode' && f[k] !== EMPTY[k]) || Object.keys(decisions).length > 0;
+  const session = useRef(0);   // muda a cada nova criação: resposta pedida antes não cai no formulário novo
+  const restart = () => {
+    if (!confirm('Começar uma nova criação? O formulário fica em branco: transcrição, cluster, produto e headlines saem daqui. As páginas já criadas e os vídeos já transcritos continuam guardados.')) return;
+    session.current++;
+    setF(EMPTY); setDecisions({}); setInherited(''); setError(''); setTemplate(''); setRound(r => r + 1);
+    try { ['bridge', 'vsl', 'advertorial'].forEach(k => localStorage.removeItem(HEADLINES + k)); } catch { /* ok */ }
+    window.scrollTo({ top: 0 });
+  };
+
   /** Página ligada: o que já foi informado nela preenche este formulário. */
   async function inherit(id: string, to: 'bridge' | 'vsl') {
     setInherited('');
     const link = to === 'vsl' ? { bridgePageId: id } : { vslPageId: id };
     setF(cur => ({ ...cur, ...link }));
     if (!id) return;
+    const asked = session.current;
     const { ok, body } = await api(`/api/pages?id=${id}`);
+    if (asked !== session.current) return;
     if (!ok) { setError(body.error || 'Não foi possível ler a página ligada.'); return; }
     const { name, inputs } = body.page;
     if (!inputs?.niche) { setInherited(`"${name}" não guarda os dados do formulário (página clonada). A IA ainda lê o texto e as cores dela; preencha os campos abaixo.`); return; }
@@ -127,7 +140,10 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
       <div className={`${cls.card} p-4 grid gap-4`}>
         <div className="flex flex-wrap items-center gap-3 justify-between">
           <Seg label="Tipo de página" value={kind} onChange={k => { setKind(k); setInherited(''); }} options={[{ key: 'bridge', label: 'Bridge + VSL' }, { key: 'vsl', label: 'Só página da VSL' }, { key: 'advertorial', label: 'Advertorial' }]} />
-          {kind === 'bridge' && <span className={cls.help}>Comece pela copy. O resto você informa depois de aprovar.</span>}
+          <div className="flex flex-wrap items-center gap-3">
+            {kind === 'bridge' && <span className={cls.help}>Comece pela copy. O resto você informa depois de aprovar.</span>}
+            {filled && <button onClick={restart} disabled={busy} className={`${cls.btn} ${cls.primary}`}><Plus size={16} aria-hidden="true" /> Nova criação</button>}
+          </div>
         </div>
         {kind === 'bridge' && <Etapas current={1} done={[]} />}
         {target && <Notice>Esta bridge vai abrir a página da VSL <strong>{target.name}</strong>. A IA lê o texto e as cores dela. <button onClick={() => { setF(cur => ({ ...cur, vslPageId: '' })); setInherited(''); }} className="underline font-medium">Não ligar</button></Notice>}
@@ -154,7 +170,7 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
           </div>
           <FileText label="Enviar arquivo .txt / .md" accept=".txt,.md,.srt,.vtt" onText={t => set('transcript')(t)} />
         </div>
-        <Transcricao value={f.transcript} onText={set('transcript')} onSettings={onSettings} />
+        <Transcricao key={round} value={f.transcript} onText={set('transcript')} onSettings={onSettings} />
         <Area rows={6} value={f.transcript} onChange={set('transcript')} placeholder="Cole a transcrição aqui" />
       </div>
 
@@ -241,7 +257,7 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
           {busy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />} {kind === 'bridge' ? 'Escrever a copy' : 'Criar página'}
         </button>
         <span className={cls.help}>{missing.length ? `Falta ${missing.join(', ')}.` : `A IA leva de 1 a 4 minutos. ${kind === 'bridge' ? 'Depois você lê, ajusta e aprova antes de seguir.' : 'Você pode sair desta parte: a página aparece em Minhas páginas.'}`}</span>
-        <button onClick={() => { if (confirm('Limpar o formulário?')) { setF(EMPTY); setDecisions({}); setInherited(''); setRound(r => r + 1); try { localStorage.removeItem(HEADLINES + kind); } catch { /* ok */ } } }} className={`${cls.btn} ${cls.quiet} ml-auto`}>Limpar</button>
+        {filled && <button onClick={restart} disabled={busy} className={`${cls.btn} ${cls.secondary} ml-auto`}><Plus size={16} aria-hidden="true" /> Nova criação</button>}
       </div>
     </div>
   );
