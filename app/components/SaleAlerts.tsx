@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { X } from 'lucide-react';
-import { SALE_EVENT, closeSale, startSaleAlerts, usePendingSales, type PendingSale } from '@/lib/saleAlerts';
+import { SALE_EVENT, closeReminder, closeSale, ringOnce, startSaleAlerts, usePendingSales, type PendingSale } from '@/lib/saleAlerts';
 
 /**
  * Aviso de venda em qualquer tela (fica no layout). A venda que chega com o
@@ -14,7 +14,7 @@ import { SALE_EVENT, closeSale, startSaleAlerts, usePendingSales, type PendingSa
  */
 
 const SOUND_URL = '/sounds/nova-venda.mp3';
-const SOUND_THROTTLE_MS = 3000;   // várias vendas juntas não viram barulho
+const SOUND_WAIT_MS = 3000;   // áudio que não começa nesse tempo deixa a vez para outra aba
 const MAX_CARDS = 5;
 
 export const saleMoney = (amount: number, currency: string, digits = 2) => {
@@ -27,9 +27,7 @@ export const saleMoney = (amount: number, currency: string, digits = 2) => {
 export default function SaleAlerts() {
   const pending = usePendingSales();
   const pathname = usePathname();
-  const [reminderClosed, setReminderClosed] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const lastSoundRef = useRef(0);
 
   useEffect(() => startSaleAlerts(), []);
 
@@ -57,25 +55,31 @@ export default function SaleAlerts() {
     };
   }, []);
 
-  const playSound = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const now = Date.now();
-    if (now - lastSoundRef.current < SOUND_THROTTLE_MS) return;
-    lastSoundRef.current = now;
-    audio.currentTime = 0;
-    audio.play().catch(() => { /* navegador ainda não liberou o áudio */ });
-  }, []);
-
+  // Com várias abas abertas, o som sai de uma só (ringOnce).
   useEffect(() => {
-    window.addEventListener(SALE_EVENT, playSound);
-    return () => window.removeEventListener(SALE_EVENT, playSound);
-  }, [playSound]);
+    const play = async () => {
+      const audio = audioRef.current;
+      if (!audio) return false;
+      audio.currentTime = 0;
+      const started = await Promise.race([
+        audio.play().then(() => true, () => false),   // false: o navegador ainda não liberou o áudio
+        new Promise<boolean>(done => setTimeout(() => done(false), SOUND_WAIT_MS)),
+      ]);
+      if (!started) audio.pause();
+      return started;
+    };
+    const onSale = (e: Event) => { ringOnce((e as CustomEvent<string[]>).detail, play); };
+    window.addEventListener(SALE_EVENT, onSale);
+    return () => window.removeEventListener(SALE_EVENT, onSale);
+  }, []);
 
   const cards = pending.filter(s => s.fresh).slice(0, MAX_CARDS);
   // Vendas que chegaram com o Autometrics fechado: a lista está no alto da Dashboard.
-  const waiting = pending.length - cards.length;
-  const showReminder = waiting > 0 && !reminderClosed && pathname !== '/dashboard';
+  // Fechar o lembrete vale para estas vendas, em todas as abas; venda nova volta a lembrar.
+  const shown = new Set(cards.map(s => s.id));
+  const waitingIds = pending.filter(s => !shown.has(s.id) && !s.reminded).map(s => s.id);
+  const waiting = waitingIds.length;
+  const showReminder = waiting > 0 && pathname !== '/dashboard';
   if (!cards.length && !showReminder) return null;
 
   return (
@@ -87,7 +91,7 @@ export default function SaleAlerts() {
             {waiting === 1 ? '1 venda nova para ver' : `${waiting} vendas novas para ver`}
             <span className="block text-xs font-normal text-ink-subtle">Abrir a Dashboard</span>
           </Link>
-          <button onClick={() => setReminderClosed(true)} title="Fechar" aria-label="Fechar o aviso de vendas novas"
+          <button onClick={() => closeReminder(waitingIds)} title="Fechar" aria-label="Fechar o aviso de vendas novas"
             className="p-1 rounded-lg transition-colors text-ink-subtle hover:text-ink hover:bg-surface-2">
             <X size={13} aria-hidden="true" />
           </button>
