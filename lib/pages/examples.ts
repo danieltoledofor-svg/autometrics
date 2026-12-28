@@ -61,7 +61,7 @@ const comments = `<h2>Comentários</h2>${[['Linda M.', 'Ocala, FL', 'Meu marido 
 const pots = (n: number, tag: string, price: string, best = false) => `<div class="pot pot${n} ${best ? 'best' : ''}">${best ? '<b class="badge">Melhor oferta</b>' : ''}<small>${tag}</small><div class="jars">${'<i></i>'.repeat(n)}</div><strong>${n} potes</strong><div class="price">$${price}<small> por pote</small></div>${cta('Comprar agora')}</div>`;
 
 const REAL = 'Depoimentos e comentários só entram se você enviar os reais; sem eles, a IA tira essa parte.';
-const head = (label = '[Editoria]') => p('Cabeçalho do portal', 'Nome do seu portal, sem menu, com o aviso de publicidade.', `<div class="mast"><strong>[Nome do portal]</strong><small>Publicidade</small></div><div class="strip"><b>${label}</b> [Data]</div>`, 'bleed');
+const head = (label = '[Editoria]', ad = true) => p('Cabeçalho do portal', `Nome do seu portal, sem menu${ad ? ', com o aviso de publicidade' : ''}.`, `<div class="mast"><strong>[Nome do portal]</strong>${ad ? '<small>Publicidade</small>' : ''}</div><div class="strip"><b>${label}</b> [Data]</div>`, 'bleed');
 const byline = '<p class="by">Por equipe do [Nome do portal] · [Data]</p>';
 const qa = '<p><strong>[Portal]:</strong> O que faz essa explicação ser diferente?</p><p><strong>Dr. [Nome]:</strong> [Fala tirada da VSL: conta a causa, sem entregar a solução.]</p>';
 const quotes = ['[Nome, idade]', '[Nome, idade]'].map(n => `<p class="box">“[Relato real enviado por você]” <strong>${n}</strong></p>`).join('');
@@ -106,16 +106,16 @@ export const EXAMPLES: Record<string, (variant?: string) => Example> = {
   ], note: REAL }),
 
   'bridge-investigacao': () => ({ theme: 'vinho', parts: [
-    head('REPORTAGEM ESPECIAL'),
-    p('Manchete e linha de apoio', 'Título longo, apoio em itálico e autoria.', `<h1>O sinal que milhões ignoram, e a pergunta que quase ninguém faz sobre a memória</h1><p class="sub"><em>Um pesquisador passou anos atrás da resposta. Ela estava onde ninguém procurou.</em></p>${byline}`, 'tight'),
-    p('Abertura e capa', 'Uma cena forte em letra maior.', `<p class="sub">Ele fazia tudo certo. Dormia bem, caminhava, comia direito. Mesmo assim, os nomes começaram a sumir.</p>${img('capa, com legenda', 'tall')}<p>Se isso soa familiar, <strong class="hl">talvez a culpa nunca tenha sido sua.</strong></p>`, 'tight'),
+    head('REPORTAGEM ESPECIAL', false),
+    p('Manchete, linha de apoio e capa do vídeo', 'Título longo, apoio em itálico e a capa clicável logo abaixo.', `<h1>O sinal que milhões ignoram, e a pergunta que quase ninguém faz sobre a memória</h1><p class="sub"><em>Um pesquisador passou anos atrás da resposta. Ela estava onde ninguém procurou.</em></p>${play('Capa clicável: leva para a VSL')}${byline}`, 'tight'),
+    p('Abertura', 'Uma cena forte em letra maior.', `<p class="sub">Ele fazia tudo certo. Dormia bem, caminhava, comia direito. Mesmo assim, os nomes começaram a sumir.</p><p>Se isso soa familiar, <strong class="hl">talvez a culpa nunca tenha sido sua.</strong></p>`, 'tight'),
     p('Capítulo 1: o sintoma não é a causa', 'Por que o problema sempre volta.', `<h2>“É como cuidar da fumaça e esquecer o fogo”</h2><p>As pessoas tratam o que aparece. O que está por trás continua ali.</p>${img('a rotina de quem sofre')}`, 'tight'),
     p('Capítulo 2: a causa com nome', 'O mecanismo do problema, com imagem que explica.', `<h2>O nome do problema</h2><p>O Dr. [Nome] chama de <strong class="hl">[nome do problema na VSL]</strong>.</p>${img('ilustração da causa')}`, 'tight'),
     p('Capítulo 3: quando virou pessoal', 'A história do especialista ou do personagem.', `<h2>A noite em que deixou de ser teoria</h2><p>[História tirada da VSL.]</p>`, 'tight'),
     p('Você se reconhece?', 'Caixa com 4 sinais concretos e o primeiro botão.', `${signs}${cta('Ver o vídeo da investigação', 'wide')}`, 'tight'),
     p('Capítulo 4: por que pouca gente fala disso', 'Número grande e citação, sempre com fonte.', '<h2>O que os números mostram</h2><div class="stat">1 em [X]</div><p class="center small">Número com fonte. Sem fonte, entra uma frase.</p><p class="box">“[Citação tirada da VSL]”<br><strong>Dr. [Nome]</strong></p>', 'tight'),
     p('Capítulo 5: a pista', 'O lugar, o alimento ou o estudo que levou à solução.', `<h2>A pista estava longe do laboratório</h2>${img('o lugar ou o ingrediente')}<p>O que a equipe encontrou ali mudou o rumo da pesquisa.</p>`, 'tight'),
-    p('Capítulo 6: o que falta contar', 'Diz o que ficou só no vídeo, com capa e botão final.', `<h2>A parte que não cabe aqui</h2><p>O passo que liga tudo está na apresentação.</p>${play('Capa clicável: leva para a VSL')}${cta('Assistir à apresentação', 'wide')}`, 'tight'),
+    p('Capítulo 6: o que falta contar', 'Diz o que ficou só no vídeo, com o botão final.', `<h2>A parte que não cabe aqui</h2><p>O passo que liga tudo está na apresentação.</p>${cta('Assistir à apresentação', 'wide')}`, 'tight'),
     realComments,
     footer,
   ], note: `É a mais longa: até 1.500 palavras. ${REAL}` }),
