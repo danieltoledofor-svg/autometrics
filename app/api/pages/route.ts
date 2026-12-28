@@ -9,7 +9,7 @@ import {
 } from '@/lib/pages/html';
 import { listSites, uploadFiles, safePath, type HostingerSite } from '@/lib/pages/hostinger';
 import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, needsLogo, resolveLogo, LOGO_TOKEN, folderFromLink, folderPath, folderSlug, pageAddress } from '@/lib/pages/funnel';
-import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, AUDIT_FORMAT, REVISE_FORMAT, fixRequest, LANGS, headlinesPrompt, readJson, type Template } from '@/lib/pages/templates';
+import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, fixCopyright, AUDIT_FORMAT, REVISE_FORMAT, fixRequest, LANGS, headlinesPrompt, readJson, type Template } from '@/lib/pages/templates';
 
 import { finishPage, hasPlace, imagePrompt, IMAGE_MODELS, IMAGES_PLAN, isBusy, numberBlocks, placeImages, RATIOS, removePlace, type PageImage, canMake, COMBINE, isCollage, MAX_REFS, MAX_REFS_PER_IMAGE, refsOf, type RefImage } from '@/lib/pages/images';
 import { avoidRule, bannedOf, DEFAULT_RULES, findAvoid, hasAvoid, maskAvoid, namesOf, withDecisions, type Decisions, type PageRule, type Rule } from '@/lib/pages/avoid';
@@ -940,7 +940,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
     const res = await askText({ fn: 'paginas', userId: uid, system: systemPrompt(t, skills, lang, avoidRule(rules, inputs.notes)), user, models: [model, fallbackFor(model)], maxTokens: 20000, temperature: 0.75 });
     const parts = splitAiPage(res.text);
     if (!/<html|<body|<!DOCTYPE/i.test(parts.html)) throw new Error('A IA não devolveu uma página HTML. Tente de novo ou escolha outra IA.');
-    let html = parts.html;
+    let html = fixCopyright(parts.html);
     let vturbNote = '';
     if (String(inputs.vturb || '').trim()) {
       const r = replaceVturb(html, String(inputs.vturb));

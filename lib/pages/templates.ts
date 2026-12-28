@@ -75,6 +75,11 @@ export const LANGS: Record<string, string> = { en: 'inglês (EUA)', pt: 'portugu
 
 const cap = (s: string | undefined | null, n: number) => (s || '').length > n ? `${(s || '').slice(0, n)}\n[... cortado: ${(s || '').length - n} caracteres a mais]` : (s || '');
 
+/** Mês e ano de hoje no horário dos EUA, no idioma da página: "December 2026". */
+export const monthYear = (lang: string, now = new Date()) => new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : lang, { month: 'long', year: 'numeric', timeZone: 'America/New_York' }).format(now);
+/** O ano do © é sempre o atual, mesmo que a IA erre. */
+export const fixCopyright = (html: string, now = new Date()) => html.replace(/((?:©|&copy;|&#169;)\s*)(?:20\d\d|\[(?:YEAR|ANO)\])/gi, `$1${monthYear('en', now).slice(-4)}`);
+
 /** Instruções do sistema: regras fixas, a skill de copy, as skills extras e o modelo escolhido. */
 export function systemPrompt(t: Template, skills: Template[], lang: string, rule = '') {
   return [
@@ -94,7 +99,8 @@ export function systemPrompt(t: Template, skills: Template[], lang: string, rule
     '8. Links: use exatamente as URLs dadas no formulário, sem mudar nada nelas.',
     '9. Compliance do mercado dos EUA: sem promessa de cura, sem nome de remédio, sem celebridade real (mesmo que o modelo abaixo peça uma); rodapé com o aviso da FDA quando for suplemento.',
     '10. Rodapé: uma linha com exatamente três links, <a href="#">, com os nomes no idioma da página (Privacy Policy, Terms of Service e Disclaimer), separados por " | ". Sem link de contato, mesmo que o modelo peça. Não escreva os textos desses links nem pop-up: o sistema põe.',
-    '11. Comentários e depoimentos realistas e específicos, sem exagero.',
+    `11. Hoje é ${monthYear(lang)}. Data de publicação ou de atualização e o ano do rodapé usam esse mês e esse ano; nunca escreva outro. Datas de estudos e de histórias do material ficam como estão.`,
+    '12. Comentários e depoimentos realistas e específicos, sem exagero.',
     ...(rule ? ['', '## O QUE O DONO DA PÁGINA PROIBIU OU EXIGIU', rule] : []),
     '',
     '## SKILL DE COPY (aplique em toda a página)',
