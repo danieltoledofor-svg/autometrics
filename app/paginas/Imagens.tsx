@@ -250,7 +250,7 @@ export function Imagens({ page, html, imageModels, prepare, reload, onDone }: { 
           <span className={cls.help}>{working ? 'Espere as imagens ficarem prontas.' : slots.length > filled ? 'Lugar sem imagem não aparece na página publicada.' : 'Dá para voltar a esta etapa depois.'}</span>
         </div>
       )}
-      <Previa html={resolveImages(html, images, true)} portal={page.inputs?.portal || ''} />
+      <Previa html={resolveImages(html, images, true)} portal={page.inputs?.portal || ''} inputs={page.inputs} />
     </div>
   );
 }

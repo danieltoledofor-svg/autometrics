@@ -1,5 +1,6 @@
 import { elementEnd } from './html';
 import { resolveLogo } from './funnel';
+import { withLegal } from './legal';
 
 /**
  * Imagens da página.
@@ -152,8 +153,8 @@ export function resolveImages(html: string, images?: PageImage[] | null, guide =
   return out.replace(MARKS, '').replace(/ data-am-bg="[\w-]+"/g, '');
 }
 
-/** A página como ela sai: com o nome da logo e as imagens. O link dos botões entra depois. */
-export const finishPage = (html: string, inputs?: any) => resolveImages(resolveLogo(html, inputs?.portal || ''), inputs?.images);
+/** A página como ela sai: com o nome da logo, as imagens e os textos legais em pop-up. O link dos botões entra depois. */
+export const finishPage = (html: string, inputs?: any) => withLegal(resolveImages(resolveLogo(html, inputs?.portal || ''), inputs?.images), inputs);
 
 // ── Escolha dos lugares pela IA ───────────────────────────────────────────────
 

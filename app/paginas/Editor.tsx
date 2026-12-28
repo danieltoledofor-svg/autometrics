@@ -133,7 +133,7 @@ export function Editor({ id, models, imageModels, rules, templates, pages, hosti
         {show === 'previa' && <>
           {cited.length > 0 && <Notice tone="warn"><span className="flex flex-wrap items-center gap-3">A página cita {cited.map(r => `${r.label} (${r.n}×)`).join(', ')}, que está em “Não citar”. <button onClick={() => setView('auditoria')} className={`${cls.btn} ${cls.secondary}`}>Revisar as restrições</button></span></Notice>}
           {flow && step === 1 && page.inputs?.copyOk && <Notice tone="ok">Copy aprovada. Se mudar alguma coisa com a IA, aprove de novo.</Notice>}
-          <Previa html={resolveImages(html, page.inputs?.images)} portal={page.inputs?.portal || ''} />
+          <Previa html={resolveImages(html, page.inputs?.images)} portal={page.inputs?.portal || ''} inputs={page.inputs} />
           {page.model && page.template_key && <Ajuste page={page} prepare={prepare} reload={load} />}
         </>}
 

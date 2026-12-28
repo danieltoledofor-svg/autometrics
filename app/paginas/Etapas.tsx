@@ -7,6 +7,7 @@ import { removeTrackers } from '@/lib/pages/html';
 import { pending, withDecisions, type Decisions, type Rule } from '@/lib/pages/avoid';
 import { Restricoes } from './Restricoes';
 import { resolveImages } from '@/lib/pages/images';
+import { withLegal } from '@/lib/pages/legal';
 import { cls, ErrorBox, Field, Notice, post, Seg, Text, Area, usd } from './shared';
 import { badFlow, FlowField, isPlayerOnly, modeFor, VSL_EMPTY, VslFields } from './Campos';
 import { Headlines, HEADLINE_EMPTY } from './Headlines';
@@ -45,7 +46,7 @@ export function stepsDone(page: any, vsl: any): number[] {
 /** Prévia sem os scripts do Autometrics e da FlowTracking: abrir a prévia não pode virar visita. */
 const previewHtml = (html: string, portal: string) => removeTrackers(resolveLogo(resolveVsl(html, '#'), portal), ['flowtracking']).replace(/<script\b[^>]*\/am\.js[^>]*>\s*<\/script\s*>/gi, '');
 
-export function Previa({ html, portal, title = 'Prévia da página' }: { html: string; portal: string; title?: string }) {
+export function Previa({ html, portal, title = 'Prévia da página', inputs }: { html: string; portal: string; title?: string; inputs?: any }) {
   const [width, setWidth] = useState<'pc' | 'cel'>('pc');
   return (
     <div className="grid gap-2">
@@ -54,7 +55,7 @@ export function Previa({ html, portal, title = 'Prévia da página' }: { html: s
         <span className={cls.help}>A prévia não conta como visita no rastreamento.</span>
       </div>
       <div className="rounded-xl border border-line bg-white overflow-hidden mx-auto w-full" style={{ maxWidth: width === 'cel' ? 400 : undefined }}>
-        <iframe title={title} srcDoc={previewHtml(html, portal)} sandbox="allow-scripts allow-popups" className="w-full h-[75vh] bg-white" />
+        <iframe title={title} srcDoc={withLegal(previewHtml(html, portal), inputs)} sandbox="allow-scripts allow-popups" className="w-full h-[75vh] bg-white" />
       </div>
     </div>
   );
@@ -196,7 +197,7 @@ export function EtapaVsl({ page, rules, onRules, vsl, pages, templates, models, 
         {vsl.notes && vsl.status === 'pronta' && <details><summary className="text-[13px] font-medium text-ink cursor-pointer">Notas da IA</summary><pre className="mt-2 whitespace-pre-wrap text-[13px] text-ink-muted font-sans leading-relaxed">{vsl.notes}</pre></details>}
       </div>
       {vsl.status === 'pronta' && <>
-        <Previa html={resolveImages(vsl.html, vsl.inputs?.images)} portal={vsl.inputs?.portal || ''} title="Prévia da VSL" />
+        <Previa html={resolveImages(vsl.html, vsl.inputs?.images)} portal={vsl.inputs?.portal || ''} title="Prévia da VSL" inputs={vsl.inputs} />
         {vsl.model && <Ajuste page={vsl} reload={reload} />}
       </>}
     </div>
