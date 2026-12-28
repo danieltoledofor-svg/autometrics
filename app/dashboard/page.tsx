@@ -23,6 +23,7 @@ import { Logo } from '@/app/components/Logo';
 import { resolveCampaignStatus, resolveProductStatus, STATUS_SEVERITY, type CampaignStatus } from '@/lib/campaignStatus';
 import { CampaignStatusToggle } from '@/app/components/CampaignStatusToggle';
 import { FastDeliveryAlerts } from '@/app/components/FastDeliveryAlerts';
+import { NewCampaignAlerts } from '@/app/components/NewCampaignAlerts';
 import { QuickEntryModal, type QuickEntryTarget } from '@/app/components/QuickEntryModal';
 import { METRIC_SORTS, loadMetricSort, saveMetricSort, sortByMetric, type MetricSort } from '@/lib/metricSort';
 import { MAIN_BLOCK, blockName, blockOf } from '@/lib/campaignGroups';
@@ -1098,6 +1099,9 @@ export default function DashboardPage() {
             </div>
           );
         })()}
+
+        {/* ── CAMPANHA NOVA COM 30 CLIQUES ── lib/alerts/newCampaignClicks */}
+        <NewCampaignAlerts userId={user?.id} selectedMcc={selectedMcc} />
 
         {/* ── REGRAS DE MARGEM ── */}
         {openMarginAlerts.length > 0 && (
