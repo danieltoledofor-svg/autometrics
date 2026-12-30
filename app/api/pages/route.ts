@@ -13,6 +13,7 @@ import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, fixCopyright, AUDIT_F
 
 import { finishPage, hasPlace, imagePrompt, IMAGE_MODELS, IMAGES_PLAN, isBusy, numberBlocks, placeImages, RATIOS, removePlace, type PageImage, canMake, COMBINE, isCollage, MAX_REFS, MAX_REFS_PER_IMAGE, refsOf, type RefImage } from '@/lib/pages/images';
 import { avoidRule, bannedOf, DEFAULT_RULES, findAvoid, hasAvoid, maskAvoid, namesOf, withDecisions, type Decisions, type PageRule, type Rule } from '@/lib/pages/avoid';
+import { VSL_EXTRA } from '@/lib/pages/reading';
 import { collage, downloadImage, refForAi, storeImage } from '@/lib/pages/imageStore';
 
 export const dynamic = 'force-dynamic';
@@ -231,6 +232,7 @@ export async function POST(request: Request) {
           user: maskAvoid([
             line('Nicho / condição', inputs.niche), line('Produto (não cite na headline)', inputs.product), line('País / público', inputs.audience),
             line('Dor', inputs.pain), line('Linha de solução', inputs.solution), line('Palavras-chave da campanha', inputs.keywords), line('Ângulo desejado', inputs.angle),
+            ...VSL_EXTRA.map(x => line(`${x.label} (lido da VSL)`, inputs[x.key])),
             line('Pedido do usuário para estas headlines (tem prioridade)', body.request),
             avoid.length ? `\nJá foram criadas e não agradaram. Traga ideias novas:\n${avoid.join('\n')}` : '',
             bridge?.html ? `\nTexto da bridge que leva a esta página:\n${plainText(bridge.html).slice(0, 8000)}` : '',
@@ -411,6 +413,7 @@ export async function POST(request: Request) {
           system: `${skill.instructions}\n\n---\n\n${copy.instructions}\n\n---\n\nA página já está pronta e vem a seguir; não faça perguntas. ${AUDIT_FORMAT}\n\n${avoidRule(rules, i.notes)}\n\nConfira a página contra essas proibições e observações, uma a uma. Cada nome proibido ou observação não cumprida é um ponto de gravidade alta. Nunca sugira incluir um nome proibido, nem nas correções nem nos ganchos.`,
           user: [
             line('Nicho', i.niche), line('Público', i.audience), line('Cluster: dor', i.pain), line('Cluster: linha de solução', i.solution), line('Palavras-chave', i.keywords),
+            ...VSL_EXTRA.map(x => line(`${x.label} (lido da VSL)`, i[x.key])),
             i.transcript ? maskAvoid(`\nTranscrição da VSL (para conferir a congruência):\n${String(i.transcript).slice(0, 40000)}`, banned) : '',
             `\nTexto da página:\n\n${text}`,
           ].filter(Boolean).join('\n'),
@@ -921,6 +924,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       field('Cluster semântico — LINHA DE SOLUÇÃO (clínica, natural, caseira…)', inputs.solution),
       field('Palavras-chave da campanha', inputs.keywords),
       field('Ângulo / gancho desejado', inputs.angle),
+      ...VSL_EXTRA.map(x => field(`${x.label} (lido da VSL e conferido pelo usuário)`, inputs[x.key])),
       field('Link do botão (CTA) — página da VSL', token ? `${VSL_TOKEN} (escreva exatamente assim no href de TODOS os botões; o sistema troca pelo endereço)` : inputs.ctaUrl),
       field('Modo do CTA da VSL', inputs.ctaMode === 'B' ? 'B — potes na página, revelados no pitch' : inputs.ctaMode === 'A' ? 'A — botão dentro do player da VTurb' : ''),
       field('Tempo do pitch (mm:ss)', inputs.pitchTime),

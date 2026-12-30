@@ -32,7 +32,8 @@ async function sendPart(id: string, part: number, data: Blob, signal: AbortSigna
   }
 }
 
-export function Transcricao({ value, onText, onSettings }: { value: string; onText: (text: string) => void; onSettings: () => void }) {
+/** refresh: muda quando uma leitura é guardada, para a lista mostrar qual VSL já foi lida. */
+export function Transcricao({ value, onText, onSettings, refresh = '' }: { value: string; onText: (text: string, item: any) => void; onSettings: () => void; refresh?: string }) {
   const [info, setInfo] = useState<any>(null);
   const [step, setStep] = useState<{ label: string; ratio: number } | null>(null);
   const [waiting, setWaiting] = useState('');            // a transcrição pedida agora, que vai para o campo
@@ -48,11 +49,11 @@ export function Transcricao({ value, onText, onSettings }: { value: string; onTe
     const { ok, body } = await api(ROUTE);
     if (ok) setInfo(body); else setInfo({ error: body.error || 'Não foi possível abrir a transcrição de vídeo.' });
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, refresh]);
 
   const use = (item: any) => {
-    onText(item.text); setReady(null);
-    setDone(`Transcrição de "${item.name}" no campo abaixo${item.duration_s ? `: ${minutes(item.duration_s)} de vídeo` : ''}${item.cost_usd ? `, custo estimado ${usd(Number(item.cost_usd))}` : ''}.`);
+    onText(item.text, item); setReady(null);
+    setDone(`Transcrição de "${item.name}" no campo abaixo${item.duration_s ? `: ${minutes(item.duration_s)} de vídeo` : ''}${item.cost_usd ? `, custo estimado ${usd(Number(item.cost_usd))}` : ''}.${item.analysis ? ' A leitura guardada desta VSL preencheu o cluster.' : ' Confira o texto e peça a leitura da VSL logo abaixo.'}`);
   };
 
   // Acompanha o que está em andamento, inclusive o que ficou de uma visita anterior.
@@ -139,7 +140,7 @@ export function Transcricao({ value, onText, onSettings }: { value: string; onTe
     if (field.current.trim()) setReady(body.item); else use(body.item);
   };
   const remove = async (item: any) => {
-    if (!confirm(`Apagar a transcrição de "${item.name}"? Para ter o texto de novo, será preciso transcrever e pagar outra vez.`)) return;
+    if (!confirm(`Apagar a transcrição de "${item.name}"?${item.analyzed ? ' A leitura da VSL sai junto.' : ''} Para ter o texto de novo, será preciso transcrever e pagar outra vez.`)) return;
     const { ok, body } = await call({ action: 'delete', id: item.id });
     if (!ok) setError(body.error || 'Não foi possível apagar.');
     if (ready?.id === item.id) setReady(null);
@@ -194,7 +195,7 @@ export function Transcricao({ value, onText, onSettings }: { value: string; onTe
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-ink" title={i.name}>{i.name}</span>
                   <span className={`text-xs ${i.status === 'erro' ? 'text-neg' : 'text-ink-subtle'}`}>
-                    {when(i.created_at)} · {i.status === 'pronta' ? [minutes(i.duration_s), i.language, i.cost_usd ? usd(Number(i.cost_usd)) : ''].filter(Boolean).join(' · ') : i.status === 'erro' ? i.error : i.status === 'enviando' ? 'enviando' : 'transcrevendo'}
+                    {when(i.created_at)} · {i.status === 'pronta' ? [minutes(i.duration_s), i.language, i.cost_usd ? usd(Number(i.cost_usd)) : '', i.analyzed ? 'VSL lida' : ''].filter(Boolean).join(' · ') : i.status === 'erro' ? i.error : i.status === 'enviando' ? 'enviando' : 'transcrevendo'}
                   </span>
                 </span>
                 {i.status === 'pronta' && <button onClick={() => open(i.id)} className={`${cls.btn} ${cls.secondary}`}>Usar</button>}

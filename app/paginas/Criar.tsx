@@ -11,14 +11,16 @@ import { Headlines, HEADLINE_EMPTY } from './Headlines';
 import { EscolhaModelo, JanelaExemplo } from './Exemplo';
 import { Etapas } from './Etapas';
 import { Transcricao } from './Transcricao';
+import { applyReading, VSL_BLANK, VSL_FIELDS, type VslKey, type VslValues } from '@/lib/pages/reading';
+import { call, CampoVsl, Leitura, type SavedReading } from './Leitura';
 
 type Kind = 'bridge' | 'vsl' | 'advertorial';
 const DRAFT = 'autometrics_paginas_rascunho';
 const HEADLINES = 'autometrics_headlines_';
 
 const EMPTY = {
-  name: '', lang: 'en', niche: '', product: '', domain: '', portal: '', audience: 'Estados Unidos, 45+',
-  pain: '', solution: '', keywords: '', angle: '', transcript: '', comments: '', notes: '',
+  name: '', lang: 'en', domain: '', portal: '', audience: 'Estados Unidos, 45+',
+  ...VSL_BLANK, keywords: '', transcript: '', transcriptId: '', comments: '', notes: '',
   ctaUrl: '', bridgePageId: '', vslPageId: '', otoUrl: '', expert: '', flowScript: '', ...VSL_EMPTY, ...HEADLINE_EMPTY,
 };
 
@@ -72,11 +74,44 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
 
   // Só há o que recomeçar quando algo foi preenchido (o modo do botão muda sozinho com o modelo).
   const filled = (Object.keys(EMPTY) as (keyof typeof EMPTY)[]).some(k => k !== 'ctaMode' && f[k] !== EMPTY[k]) || Object.keys(decisions).length > 0;
+  // A leitura é da VSL (transcriptId). Mexer no texto desliga: a próxima leitura guarda o texto novo.
+  const [reading, setReading] = useState<SavedReading | null>(null);
+  const [kept, setKept] = useState<VslKey[]>([]);
+  const now = useRef({ f, reading });
+  now.current = { f, reading };
+  const shown = reading && reading.id === f.transcriptId ? reading : null;
+  const typed = (v: string) => { setKept([]); setF(cur => ({ ...cur, transcript: v, transcriptId: '' })); };
+  /** Troca a VSL do formulário: entra a leitura nova e sai o que veio da anterior. */
+  const fill = (id: string, next: SavedReading | null, more: Partial<typeof EMPTY> = {}, force: VslKey[] = []) => {
+    const { f: cur, reading: last } = now.current;
+    const r = applyReading(cur as VslValues, next?.fields || VSL_BLANK, last?.fields || null, force);
+    setF(c => ({ ...c, ...more, ...r.values, transcriptId: id }));
+    setKept(r.kept); setReading(next);
+  };
+  const fromVideo = (text: string, item: any) => fill(item.id, item.analysis ? { ...item.analysis, id: item.id, name: item.name } : null, { transcript: text });
+  const read = async (): Promise<string> => {
+    const asked = session.current, { transcript, transcriptId, keywords } = f;
+    const { ok, body } = await call({ action: 'analyze', id: transcriptId, text: transcript, keywords });
+    if (asked !== session.current) return '';
+    if (!ok) return body.error || 'Não foi possível ler a VSL. Tente de novo.';
+    if (now.current.f.transcript !== transcript) return 'A transcrição mudou durante a leitura, então os campos não foram preenchidos. Peça a leitura de novo.';
+    fill(body.id, { ...body.analysis, id: body.id, name: body.name });
+    return '';
+  };
+  // Rascunho ou página ligada: traz a leitura guardada, sem mexer nos campos.
+  useEffect(() => {
+    const id = f.transcriptId;
+    if (!id || reading?.id === id) return;
+    let live = true;
+    api(`/api/pages/transcribe?id=${id}`).then(({ ok, body }) => { if (live && ok && body.item?.analysis) setReading({ ...body.item.analysis, id, name: body.item.name }); }).catch(() => { /* a leitura pode ser pedida de novo */ });
+    return () => { live = false; };
+  }, [f.transcriptId, reading?.id]);
+
   const session = useRef(0);   // muda a cada nova criação: resposta pedida antes não cai no formulário novo
   const restart = () => {
     if (!confirm('Começar uma nova criação? O formulário fica em branco: transcrição, cluster, produto e headlines saem daqui. As páginas já criadas e os vídeos já transcritos continuam guardados.')) return;
     session.current++;
-    setF(EMPTY); setDecisions({}); setInherited(''); setError(''); setTemplate(''); setRound(r => r + 1);
+    setF(EMPTY); setReading(null); setKept([]); setDecisions({}); setInherited(''); setError(''); setTemplate(''); setRound(r => r + 1);
     try { ['bridge', 'vsl', 'advertorial'].forEach(k => localStorage.removeItem(HEADLINES + k)); } catch { /* ok */ }
     window.scrollTo({ top: 0 });
   };
@@ -133,6 +168,8 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
   };
 
   const noCluster = !f.pain.trim() !== !f.solution.trim();
+  const story = VSL_FIELDS.filter(x => x.group === 'story');
+  const vsl = (k: VslKey, placeholder?: string) => <CampoVsl key={k} k={k} values={f as VslValues} reading={shown} onChange={set(k)} placeholder={placeholder} />;
   const n = (i: number) => (kind === 'bridge' ? `${i}. ` : '');
 
   return (
@@ -168,10 +205,10 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
             <h2 className={cls.h2}>{n(1)}Transcrição da VSL</h2>
             <p className={cls.help}>É a fonte do mecanismo, do personagem e da promessa. Sem ela, a IA escreve pelo nicho e pelo cluster.</p>
           </div>
-          <FileText label="Enviar arquivo .txt / .md" accept=".txt,.md,.srt,.vtt" onText={t => set('transcript')(t)} />
+          <FileText label="Enviar arquivo .txt / .md" accept=".txt,.md,.srt,.vtt" onText={typed} />
         </div>
-        <Transcricao key={round} value={f.transcript} onText={set('transcript')} onSettings={onSettings} />
-        <Area rows={6} value={f.transcript} onChange={set('transcript')} placeholder="Cole a transcrição aqui" />
+        <Transcricao key={round} value={f.transcript} onText={fromVideo} onSettings={onSettings} refresh={reading?.at} />
+        <Area rows={6} value={f.transcript} onChange={typed} placeholder="Cole a transcrição aqui" />
       </div>
 
       <div className={`${cls.card} p-4 grid sm:grid-cols-2 gap-4`}>
@@ -179,11 +216,19 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
           <h2 className={cls.h2}>{n(2)}Cluster semântico</h2>
           <p className={cls.help}>Dor + linha de solução juntas. É isso que diz à IA do Google quem você quer alcançar, e a página tem de confirmar os dois.</p>
         </div>
-        <Field label="Dor (sintoma, medo)"><Text value={f.pain} onChange={set('pain')} placeholder="Ex.: burning feet at night" /></Field>
-        <Field label="Linha de solução (clínica, natural, caseira…)"><Text value={f.solution} onChange={set('solution')} placeholder="Ex.: home remedy for nerve pain" /></Field>
+        <Field label="Palavras-chave da campanha (só você preenche)" wide><Area rows={2} value={f.keywords} onChange={set('keywords')} placeholder="Uma por linha ou separadas por vírgula" /></Field>
+        <Leitura key={round} transcript={f.transcript} keywords={f.keywords} values={f as VslValues} reading={shown} kept={kept} ai={!!meta?.ai} model={meta?.models?.find((x: any) => x.id === 'google/gemini-3.8-flash')}
+          onRead={read} onReplace={() => shown && fill(shown.id, shown, {}, kept)} onSaved={r => { setKept([]); setReading(cur => (cur ? { ...cur, ...r } : cur)); }} />
+        {vsl('pain', 'Ex.: burning feet at night')}
+        {vsl('solution', 'Ex.: home remedy for nerve pain')}
         {noCluster && <div className="sm:col-span-2"><Notice tone="warn">{f.pain.trim() ? 'Só dor: a IA do Google não sabe o destino do usuário. Preencha a linha de solução.' : 'Só solução: prende no leilão caro. Preencha a dor.'}</Notice></div>}
-        <Field label="Palavras-chave da campanha" wide><Area rows={2} value={f.keywords} onChange={set('keywords')} placeholder="Uma por linha ou separadas por vírgula" /></Field>
-        <Field label="Ângulo / gancho desejado (opcional)" wide><Text value={f.angle} onChange={set('angle')} placeholder="Ex.: segredo / inimigo comum — o que a indústria não conta" /></Field>
+        {vsl('problemMechanism', 'O nome que a VSL dá à causa e o que ela faz')}
+        {vsl('solutionMechanism', 'O nome que a VSL dá à solução e como ela age')}
+        <div className="sm:col-span-2">{vsl('angle', 'Ex.: segredo / inimigo comum — o que a indústria não conta')}</div>
+        <details className="sm:col-span-2" open={!!shown || undefined}>
+          <summary className="text-[13px] font-medium text-ink cursor-pointer">Persona, promessa e história da VSL ({story.filter(x => f[x.key].trim()).length} de {story.length} preenchidos)</summary>
+          <div className="grid sm:grid-cols-2 gap-4 mt-3">{story.map(x => vsl(x.key))}</div>
+        </details>
       </div>
 
       <div className={`${cls.card} p-4 grid sm:grid-cols-2 gap-4`}>
@@ -194,8 +239,8 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
             <option value="en">Inglês (EUA)</option><option value="pt">Português</option><option value="es">Espanhol</option><option value="fr">Francês</option><option value="de">Alemão</option><option value="it">Italiano</option>
           </select>
         </Field>
-        <Field label="Nicho / condição *"><Text value={f.niche} onChange={set('niche')} placeholder="Ex.: neuropatia nos pés" /></Field>
-        <Field label="Produto"><Text value={f.product} onChange={set('product')} placeholder="Ex.: Nerve Fresh" /></Field>
+        {vsl('niche', 'Ex.: neuropatia nos pés')}
+        {vsl('product', 'Ex.: Nerve Fresh')}
         <Field label="País / público"><Text value={f.audience} onChange={set('audience')} /></Field>
         <div className="sm:col-span-2 grid gap-4">
         <Field label="Comentários reais do público (opcional)"><Area rows={3} value={f.comments} onChange={set('comments')} placeholder="Reddit, YouTube, Facebook… ajudam a calibrar a linguagem" /></Field>
