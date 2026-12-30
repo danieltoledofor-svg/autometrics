@@ -99,3 +99,15 @@ export function saveCorrections(old: Reading, raw: any): Reading {
   const corrected = VSL_KEYS.filter(k => fields[k] && (fields[k] !== before[k] || old.corrected?.includes(k)));
   return { ...old, fields, corrected, guessed: (old.guessed || []).filter(k => fields[k] && fields[k] === before[k]), edited: true };
 }
+
+/** A leitura da VSL para quem escreve anúncio. `causa` avisa que o topo não fala de causa nos títulos. */
+export function readingForAds(r: Reading, topo: boolean): string {
+  const f = cleanValues(r.fields);
+  const skip = new Set<string>(topo ? ['product'] : []);
+  return [
+    'LEITURA DA VSL (feita na aba Páginas e conferida pelo afiliado; é daqui que saem o mecanismo, a promessa e o nome das coisas):',
+    ...VSL_FIELDS.filter(x => f[x.key as VslKey] && !skip.has(x.key)).map(x => `- ${x.label}: ${f[x.key as VslKey].slice(0, 500)}`),
+    topo ? 'O mecanismo do problema e a crença servem para você entender o vídeo: não escreva sobre causa nem "por quê" nos títulos. O que está em "Onde a VSL gera desconfiança" não entra no anúncio.'
+      : 'Use para escolher quais dúvidas responder e com que palavras. Preço, desconto, frete, garantia e prazo saem SÓ dos dados do pedido, nunca daqui.',
+  ].join('\n');
+}

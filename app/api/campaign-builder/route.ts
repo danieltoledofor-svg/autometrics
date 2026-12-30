@@ -17,6 +17,8 @@ import { duplicateCampaign, type DuplicateSettings } from '@/lib/campaignBuilder
 import { campaignHistory } from '@/lib/campaignBuilder/history';
 import type { Template } from '@/lib/campaignBuilder/template';
 import { storedTemplate } from '@/lib/campaignBuilder/storedTemplate';
+import { adChoices, adContext, cleanAdIds } from '@/lib/pages/context';
+import { isOwner } from '@/lib/owner';
 import { decryptSecret } from '@/lib/googleAds/server';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +38,7 @@ export const maxDuration = 60;
  * GET ?parecidas=<trecho>  o que mais converteu nas campanhas do usuário com esse trecho no nome
  * GET ?historico=1        campanhas que o Autometrics criou ou duplicou, com a situação de cada uma (só leitura, sem consultar o Google)
  * GET ?varredura=<trecho>  anúncios dessas campanhas (ativas, pausadas e suspensas), separados pelo Jev em copiar e evitar
+ * GET ?contexto=1          leituras de VSL, psicologia do público e tendências da aba Páginas, para escolher (conta principal)
  * POST { action: 'locais', nomes }              vários países de uma vez: acha cada um no Google e diz quais não achou
  * POST { action: 'oferta', url, fonte? }         lê o código-fonte da página do produto (preço, garantia, frete…) com a IA;
  *                                                `fonte` é o código colado pelo usuário, quando a página recusa o servidor
@@ -142,6 +145,8 @@ export async function GET(request: Request) {
     return data ? NextResponse.json({ allowed: true, template: data.data, saved: { id: data.id, funnel: data.funnel, updated_at: data.updated_at } })
       : NextResponse.json({ allowed: true, error: 'Modelo não encontrado.' }, { status: 404 });
   }
+
+  if (q.get('contexto')) return NextResponse.json({ allowed: true, contexto: isOwner(user.email) ? await adChoices(user.id) : null });
 
   const place = (q.get('local') || '').trim().slice(0, 80);
   if (place) {
@@ -454,6 +459,7 @@ export async function POST(request: Request) {
       const r = body.reescrita || {};
       const rewrite: Rewrite | null = text(r.direcao, 1500)
         ? { direcao: text(r.direcao, 1500), titulos: strings(r.titulos, 30), descricoes: strings(r.descricoes, 10), escolhidos: strings(r.escolhidos, 20) } : null;
+      const known = isOwner(user.email) ? await adContext(user.id, cleanAdIds(body.contexto), funil === 'topo') : { texto: '', transcricao: '' };
       if (funil === 'fundo') {
         const o = body.oferta || {};
         if (!text(o.produto)) return NextResponse.json({ error: 'Informe o nome do produto.' }, { status: 400 });
@@ -465,7 +471,7 @@ export async function POST(request: Request) {
           oficial: o.oficial === true, variacoes: (Array.isArray(o.variacoes) ? o.variacoes : [0]).map(Number).filter((n: number) => n >= 0 && n <= 9).slice(0, 9),
           palavras: strings(o.palavras, 60, 80),
         };
-        return NextResponse.json({ pack: await generateResources({ userId: user.id }, 'fundo', offer, rewrite) });
+        return NextResponse.json({ pack: await generateResources({ userId: user.id }, 'fundo', offer, rewrite, known.texto) });
       }
       const t = body.topo || {};
       const page = await pageOf(t.url, t.fonte).catch(() => '');
@@ -476,10 +482,10 @@ export async function POST(request: Request) {
         page_read: !!page,
         pack: await generateResources({ userId: user.id }, 'topo', {
           idioma: text(t.idioma, 40) || 'inglês', pais: text(t.pais, 60) || 'Estados Unidos', grupos: [],
-          palavras: list(t.palavras, 60), termos: list(t.termos, 40), pagina: page, vsl: text(t.vsl, VSL_MAX),
+          palavras: list(t.palavras, 60), termos: list(t.termos, 40), pagina: page, vsl: text(t.vsl, VSL_MAX) || known.transcricao.slice(0, VSL_MAX),
           angulos: (Array.isArray(t.angulos) ? t.angulos : []).map(Number).filter((k: number) => TOP_ANGLES[k]).slice(0, 9),
           modelos: { copiar: (Array.isArray(m.copiar) ? m.copiar : []).slice(0, 6).map(model), evitar: (Array.isArray(m.evitar) ? m.evitar : []).slice(0, 4).map(model) },
-        }, rewrite),
+        }, rewrite, known.texto),
       });
     }
     return NextResponse.json({ error: 'Ação desconhecida.' }, { status: 400 });

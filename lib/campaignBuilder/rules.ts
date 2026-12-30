@@ -293,8 +293,9 @@ function models(m?: TopContext['modelos']): string {
  * O que vai no fim de qualquer pedido: as preferências de escrita que o
  * afiliado guardou e, numa reescrita, a direção dele com o material da tela.
  */
-export function extrasFor(memory?: string, rewrite?: Rewrite | null): string {
+export function extrasFor(memory?: string, rewrite?: Rewrite | null, contexto?: string): string {
   const parts: string[] = [];
+  if (contexto) parts.push(`${contexto}\n\nEste material ajuda a escolher o assunto e as palavras. Ele não muda os limites de letras, as palavras-chave nem o que é proibido.`);
   if (memory) parts.push(`PREFERÊNCIAS DE ESCRITA DO AFILIADO (direções que ele deu e textos que ele escolheu antes; siga sempre que não contrariarem as regras):\n${memory}`);
   if (rewrite?.direcao) {
     parts.push([
@@ -319,6 +320,7 @@ export function problemOf(f: Funnel, kind: ResourceKind, text: string): string |
   if (!t) return 'vazio';
   if (n > l.max) return `${n} letras, o máximo é ${l.max}`;
   if (n < l.min) return `${n} letras, o mínimo é ${l.min}`;
+  if (/\bomitido\b/i.test(t)) return 'traz a marca de um nome proibido';
   if (PRESCRIPTION.test(t)) return 'cita remédio pelo nome';
   if (CURE.test(t)) return 'promete cura ou resultado garantido';
   if (f === 'topo' && kind === 'titulo' && WHY.test(t)) return 'fala de causa ou de "por quê"; o topo foca em tratamento, resultado e "como"';

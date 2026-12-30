@@ -1,4 +1,5 @@
 import { askJson } from '@/lib/ai/openrouter';
+import { SEED_TEXT } from '@/lib/pages/seeds.generated';
 import { writingMemoryFor } from '@/lib/analysis/userMemory';
 import { KEYWORD_TARGET, coverageOf, usesKeyword, extrasFor, review, systemFor, userForOffer, userForTop, type Funnel, type Item, type Offer, type ResourcePack, type Rewrite, type TopContext } from './rules';
 
@@ -14,11 +15,12 @@ export * from './rules';
  * fora. O que ainda estiver fora depois disso é descartado e contado.
  *
  * Entram também as preferências de escrita que o usuário guardou (valem para
- * todas as campanhas dele) e, numa reescrita, a direção que ele deu na tela.
+ * todas as campanhas dele), o que a aba Páginas sabe da VSL e do público, quando
+ * ele escolhe, e, numa reescrita, a direção que ele deu na tela.
  */
-export async function generateResources(ids: { userId: string; productId?: string | null }, f: Funnel, input: Offer | TopContext, rewrite?: Rewrite | null): Promise<ResourcePack> {
-  const system = systemFor(f);
-  const extras = extrasFor(await writingMemoryFor(ids.userId, f), rewrite);
+export async function generateResources(ids: { userId: string; productId?: string | null }, f: Funnel, input: Offer | TopContext, rewrite?: Rewrite | null, contexto = ''): Promise<ResourcePack> {
+  const system = `${systemFor(f)}\n\n${SEED_TEXT['guia-copy-anuncios']}`;
+  const extras = extrasFor(await writingMemoryFor(ids.userId, f), rewrite, contexto);
   const user = [f === 'fundo' ? userForOffer(input as Offer) : userForTop(input as TopContext), extras].filter(Boolean).join('\n\n');
   const ask = (text: string) => askJson<any>({ fn: 'recursos', userId: ids.userId, productId: ids.productId, system, user: text, maxTokens: 9000, temperature: 0.8 });
   const first = review(f, await ask(user));

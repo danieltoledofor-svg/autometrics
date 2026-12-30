@@ -8,6 +8,7 @@ import type { Similar, SimilarRow } from '@/lib/campaignBuilder/similar';
 import type { Sweep, SweepAd, SweepText } from '@/lib/campaignBuilder/sweep';
 import { VoiceButton } from '@/app/components/VoiceButton';
 import { Block, type Css } from './StepCampaign';
+import { Contexto } from './Contexto';
 
 /**
  * Passo 3 do criador: o anúncio. Palavras-chave, caminho de exibição, títulos,
@@ -141,8 +142,8 @@ export function StepAd({ draft, setDraft, symbol, css, api, onNext }: {
     // As palavras-chave vão sem os sinais de correspondência: a IA escreve o texto delas, não [exata] ou "frase".
     const palavras = [...new Set(draft.palavras.map(k => k.texto.trim()).filter(Boolean))];
     const payload = draft.funil === 'fundo'
-      ? { action: 'recursos', funil: 'fundo', oferta: { ...o, idioma: draft.ia.idioma, pais: draft.ia.pais, palavras }, reescrita }
-      : { action: 'recursos', funil: 'topo', reescrita, topo: {
+      ? { action: 'recursos', funil: 'fundo', oferta: { ...o, idioma: draft.ia.idioma, pais: draft.ia.pais, palavras }, reescrita, contexto: draft.ia.contexto }
+      : { action: 'recursos', funil: 'topo', reescrita, contexto: draft.ia.contexto, topo: {
         url: draft.ia.url, fonte: source, idioma: draft.ia.idioma, pais: draft.ia.pais, vsl: draft.ia.vsl, palavras, termos: (similar?.termos || []).map(t => t.texto),
         angulos: draft.ia.angulos || [0], modelos: sweep ? { copiar: sweep.copiar.map(asModel), evitar: sweep.evitar.map(asModel) } : undefined,
       } };
@@ -304,6 +305,8 @@ export function StepAd({ draft, setDraft, symbol, css, api, onNext }: {
           <input value={draft.ia.idioma} onChange={e => setIa({ idioma: e.target.value })} placeholder="Idioma do anúncio: inglês" aria-label="Idioma do anúncio" className={field} />
           <input value={draft.ia.pais} onChange={e => setIa({ pais: e.target.value })} placeholder={draft.funil === 'fundo' ? 'País (sigla): US, CA, BR…' : 'País: Estados Unidos'} aria-label="País do anúncio" className={field} />
         </div>
+        <Contexto css={css} api={api} topo={draft.funil === 'topo'} value={draft.ia.contexto || {}} onChange={contexto => setIa({ contexto })}
+          onPage={p => setDraft(d => ({ ...d, ia: { ...d.ia, contexto: p.contexto, url: d.ia.url.trim() || p.url, idioma: d.ia.idioma.trim() || p.idioma } }))} />
         {draft.funil === 'fundo' ? (
           <>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
@@ -333,6 +336,7 @@ export function StepAd({ draft, setDraft, symbol, css, api, onNext }: {
         ) : (
           <>
             <div>
+              {draft.ia.contexto?.vsl && !draft.ia.vsl.trim() && <div className={`text-xs ${muted} mb-1`}>A transcrição da VSL escolhida acima já vai para a IA. Só cole outra aqui se quiser trocar.</div>}
               <textarea value={draft.ia.vsl} onChange={e => setIa({ vsl: e.target.value.slice(0, VSL_MAX) })} onPaste={e => { const t = e.clipboardData.getData('text'); if (!/(^|\n)\s*\d{1,2}:\d{2}\s*(\n|$)/.test(t)) return; e.preventDefault(); const el = e.currentTarget; setIa({ vsl: cleanVsl(el.value.slice(0, el.selectionStart) + '\n' + t + '\n' + el.value.slice(el.selectionEnd)) }); }} rows={3} placeholder="Transcrição da VSL (opcional, mas é o que faz o anúncio falar a mesma língua do vídeo)" aria-label="Transcrição da VSL" className={`w-full resize-y ${field}`} />
               <div className={`flex items-center justify-between gap-3 mt-1 text-xs ${muted}`}>
                 <label className="underline underline-offset-2 cursor-pointer hover:text-ink">

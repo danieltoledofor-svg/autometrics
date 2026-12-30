@@ -40,6 +40,7 @@ export const BUILT_IN: Template[] = [
   { key: 'guia-copy-headlines', kind: 'skill', name: 'Guia de copy dos livros: headlines', description: 'Usado ao criar as opções de headline e subheadline.', builtIn: true, instructions: seed('guia-copy-headlines') },
   { key: 'guia-copy-leitura', kind: 'skill', name: 'Guia de copy dos livros: leitura da VSL', description: 'Usado quando a IA lê a transcrição e preenche o cluster.', builtIn: true, instructions: seed('guia-copy-leitura') },
   { key: 'guia-copy-auditoria', kind: 'skill', name: 'Guia de copy dos livros: auditoria', description: 'Usado no botão "Auditar copy": congruência, força da copy e risco.', builtIn: true, instructions: seed('guia-copy-auditoria') },
+  { key: 'guia-copy-anuncios', kind: 'skill', name: 'Guia de copy dos livros: anúncios', description: 'Usado no criador de campanhas, ao escrever títulos, descrições, sitelinks e frases de destaque.', builtIn: true, instructions: seed('guia-copy-anuncios') },
 
   { key: 'bridge-noticia-lateral', kind: 'bridge', name: 'Notícia com coluna lateral', description: 'Matéria de portal: manchete, abertura curta, conversa com o especialista, capa do vídeo e grade "Veja também".', builtIn: true, instructions: bridgeRef('bridge-noticia-lateral') },
   { key: 'bridge-entrevista-fotos', kind: 'bridge', name: 'Entrevista foto a foto', description: 'Foto e fala se alternam do começo ao fim, com um botão só, no final.', builtIn: true, instructions: bridgeRef('bridge-entrevista-fotos') },
@@ -64,7 +65,7 @@ export const BUILT_IN: Template[] = [
 ];
 
 /** Skills com lugar próprio: não entram na escrita da página. */
-const ELSEWHERE = ['skill-auditoria-copy', 'guia-copy-headlines', 'guia-copy-leitura', 'guia-copy-auditoria'];
+const ELSEWHERE = ['skill-auditoria-copy', 'guia-copy-headlines', 'guia-copy-leitura', 'guia-copy-auditoria', 'guia-copy-anuncios'];
 /** As que entram em toda página: Master Copywriter, guia dos livros e as enviadas pelo dono. */
 export const pageSkills = (all: Template[]) => all.filter(t => t.kind === 'skill' && !ELSEWHERE.includes(t.key));
 

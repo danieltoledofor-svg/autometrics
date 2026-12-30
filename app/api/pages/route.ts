@@ -12,10 +12,9 @@ import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, needsLogo, resolveLogo, L
 import { BUILT_IN, pageSkills, PAGE_MODELS, fallbackFor, systemPrompt, fixCopyright, AUDIT_FORMAT, REVISE_FORMAT, fixRequest, LANGS, headlinesPrompt, readJson, type Template } from '@/lib/pages/templates';
 
 import { finishPage, hasPlace, imagePrompt, IMAGE_MODELS, IMAGES_PLAN, isBusy, numberBlocks, placeImages, RATIOS, removePlace, type PageImage, canMake, COMBINE, isCollage, MAX_REFS, MAX_REFS_PER_IMAGE, refsOf, type RefImage } from '@/lib/pages/images';
-import { avoidRule, bannedOf, DEFAULT_RULES, findAvoid, hasAvoid, maskAvoid, namesOf, withDecisions, type Decisions, type PageRule, type Rule } from '@/lib/pages/avoid';
+import { avoidRule, bannedOf, findAvoid, hasAvoid, maskAvoid, namesOf, withDecisions, type Decisions, type PageRule, type Rule } from '@/lib/pages/avoid';
 import { VSL_EXTRA } from '@/lib/pages/reading';
-import { researchForCopy } from '@/lib/pages/niche';
-import { trendsForCopy } from '@/lib/pages/trends';
+import { loadRules, researchOf, RULES_KIND, trendsOf } from '@/lib/pages/context';
 import { collage, downloadImage, refForAi, storeImage } from '@/lib/pages/imageStore';
 
 export const dynamic = 'force-dynamic';
@@ -46,31 +45,8 @@ const MIGRATION = 'Rode migration_paginas.sql no Supabase (SQL Editor) para liga
 const bad = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
 const missingTable = (e: any) => /relation .* does not exist|schema cache|Could not find the table/i.test(e?.message || '');
 
-/** As restrições de copy da conta: uma linha só em page_templates, com a lista em JSON. */
-const RULES_KIND = 'restricoes';
-async function loadRules(db: any, userId: string): Promise<Rule[]> {
-  const { data, error } = await db.from('page_templates').select('instructions').eq('user_id', userId).eq('kind', RULES_KIND).limit(1);
-  // Sem ler a lista, seguir com outra poderia citar o que foi proibido.
-  if (error && !missingTable(error)) throw new Error('Não foi possível ler as suas restrições de copy. Tente de novo.');
-  if (!data?.[0]) return DEFAULT_RULES;
-  try { return JSON.parse(data[0].instructions); } catch { throw new Error('A lista de restrições guardada está com problema.'); }
-}
 const rulesFor = async (db: any, userId: string, inputs: any) => withDecisions(await loadRules(db, userId), inputs?.decisions);
 const cleanDecisions = (d: any): Decisions => Object.fromEntries(Object.entries(d && typeof d === 'object' ? d : {}).filter(([, v]) => v === 'fora' || v === 'pode').slice(0, 100)) as Decisions;
-
-/** Psicologia do público ligada à página. Apagada ou ainda em andamento: a página segue sem ela. */
-async function researchOf(db: any, userId: string, id: any): Promise<string> {
-  if (!id) return '';
-  const { data } = await db.from('niche_research').select('report, evidence').eq('id', String(id)).eq('user_id', userId).maybeSingle();
-  return data?.report ? `\n${researchForCopy(data.report, data.evidence || [])}` : '';
-}
-
-/** Tendências do nicho ligadas à página (term_readings, period 'paginas'). */
-async function trendsOf(db: any, userId: string, id: any): Promise<string> {
-  if (!id) return '';
-  const { data } = await db.from('term_readings').select('content').eq('id', String(id)).eq('user_id', userId).eq('period', 'paginas').maybeSingle();
-  return data?.content?.report ? `\n${trendsForCopy(data.content.report, data.content.items || [])}` : '';
-}
 
 async function userTemplates(db: any, userId: string): Promise<Template[]> {
   const { data } = await db.from('page_templates').select('*').eq('user_id', userId).order('updated_at', { ascending: false });

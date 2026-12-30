@@ -23,9 +23,13 @@ Técnicas destiladas dos livros do dono. Não cite livros nem técnicas.
 6. **Descoberta:** quem achou, onde, e por que ninguém falava disso.
 7. **Erro comum:** algo que ele faz todo dia achando que ajuda.
 8. **Resultado com vida real:** o que a pessoa voltou a fazer, não o número.
+9. **Segredo com ganho:** algo que ele não sabe + o que ganha ao saber, sem dizer o que é. Dizer o que NÃO é aumenta a curiosidade.
+10. **Afirmação ousada:** frase surpreendente que o material prova logo abaixo.
+11. **Só para um grupo:** a frase dirigida a quem vive aquela situação exata vale mais que a dirigida a todos.
 
 ## Acabamento
 - Detalhe exato no lugar de adjetivo. "Melhor", "incrível" e "revolucionário" não dizem nada.
+- Prefira o lado bom e o que fazer; aviso e lado escuro só quando a dor for o próprio assunto da busca.
 - Curiosidade só vale presa ao interesse do leitor. Mistério solto traz clique errado.
 - Use as palavras que o público digita, com a dor e a linha de solução do cluster.
 - A subheadline não repete: responde "por que eu deveria acreditar ou continuar?" e deixa uma ponta aberta que o vídeo fecha.

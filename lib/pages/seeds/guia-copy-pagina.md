@@ -32,6 +32,13 @@ Responda nesta sequência, sem pular. A bridge vai até a sétima e deixa o "com
 - Os primeiros parágrafos têm de provocar um "sim, é isso" atrás do outro. Uma frase de que ele discorde quebra a sequência.
 - Mostre a dor, mas não more nela: logo depois, um sinal de esperança.
 
+### Escolha UM tipo de abertura
+- **Problema e solução** (só sente o problema): resuma a preocupação numa frase que dê para ver; mostre o peso dela na vida, não só o sintoma; prove que você entende; dê esperança cedo; só então aponte o caminho.
+- **História** (não percebeu o problema, ou desconfia de anúncio): comece no meio do conflito, com uma pessoa comum como o leitor. Ela tenta, duvidam dela, algo vira. A emoção do começo tem de ser a mesma que leva ao botão.
+- **Segredo** (já viu de tudo): anuncie logo que existe algo que ele não sabe, junto com o ganho de saber. Dê pistas ao longo do texto, inclusive dizendo o que NÃO é. Não entregue antes do vídeo: segredo revelado na abertura acaba com o interesse. A pista tem de ser verdadeira.
+- **Afirmação ousada** (indiferente): uma frase surpreendente e relevante, quase difícil de acreditar, e a prova logo em seguida. Se o material não prova, não use.
+- **Promessa direta** (procura solução ou já conhece): o resultado que ele quer, sem rodeio. Funciona pior com quem já ouviu a mesma promessa muitas vezes; aí use segredo ou história.
+
 ## 4. História
 - Prefira várias histórias curtas a uma longa. Tipos úteis: origem de quem conta; a situação que o leitor vive; como fica a vida depois; alguém que tinha a mesma dúvida; a explicação contada como descoberta.
 - Encadeie com "mas" e "por isso", não com "e depois". O "mas" cria a tensão; o "por isso" faz andar.
@@ -42,19 +49,24 @@ Responda nesta sequência, sem pular. A bridge vai até a sétima e deixa o "com
 ## 5. Mecanismo e prova
 - Ligue o mecanismo a algo que o leitor já aceita: uma comparação do dia a dia que dê para ver na cabeça.
 - Específico vence genérico: número exato, prazo, lugar, nome da coisa. Só os que estão no material.
+- Superlativo tira força do resto: quem lê "o melhor do mundo" passa a descontar todas as outras frases.
+- Conte como a coisa é feita ou foi testada, passo a passo, mesmo o que parece óbvio para quem vende. O detalhe que ninguém conta vira diferença.
 - Depois de cada afirmação forte, a prova vem logo em seguida, não no fim da página.
 - Admita um limite verdadeiro. Uma ressalva honesta faz o resto parecer mais confiável.
 - Emoção decide, lógica justifica: primeiro a cena, depois a razão.
 
 ## 6. Desejo
+- Fale do interesse do leitor, nunca do seu. Página que pede "compre" ou "clique" sem dar nada antes é ignorada: ofereça primeiro uma informação útil.
+- Depois do reconhecimento da dor, mostre o lado bom: a pessoa como ela vai estar, não como ela está. Diga o que fazer, não só o que evitar.
 - Venda o que ele volta a fazer, não o recurso. Fale de sair da dor, proteger quem ama, ter autonomia, ser respeitado, dormir, andar, aproveitar.
 - Fale de resolver algo que incomoda hoje. Prevenir um problema futuro move pouco.
 - Perder pesa mais que ganhar: mostre o que ele já está deixando de viver, sem ameaça e sem exagero.
 
 ## 7. Ritmo e leitura
 - Cada trecho puxa o próximo. No fim de alguns parágrafos, uma ponta solta curta que o texto cumpre logo depois. Poucas por página: em excesso cansam.
-- Escreva como quem fala com uma pessoa só: "você", palavras simples, frases curtas alternadas com médias.
+- Escreva para um leitor típico, com rosto, não para uma multidão. Escreva como quem fala com uma pessoa só: "você", palavras simples, frases curtas alternadas com médias.
 - Quem lê no celular passa os olhos: um subtítulo que faça sentido sozinho a cada bloco, parágrafos de até três linhas, o mais importante primeiro.
+- A pessoa lê uma vez só. Todos os argumentos que importam precisam estar na página, ligados à mesma ideia; o tamanho é o necessário para isso, nem mais nem menos.
 - Corte palavra que não muda o sentido, introdução que só dá boas-vindas e frase que repete a anterior.
 
 ## 8. Botão e passagem para o vídeo
