@@ -9,7 +9,8 @@ import { checkKey, readTranscript, submitTranscript, uploadAudio } from '@/lib/p
 import { MAX_AUDIO, PART_SIZE } from '@/lib/pages/audio';
 import { askText, aiEnabled } from '@/lib/ai/openrouter';
 import { fallbackFor, readJson } from '@/lib/pages/templates';
-import { cleanValues, MAX_READ, MIN_TRANSCRIPT, parseReading, READING_PROMPT, type Reading } from '@/lib/pages/reading';
+import { keepCorrections, MAX_READ, MIN_TRANSCRIPT, parseReading, READING_VERSION, saveCorrections, type Reading } from '@/lib/pages/reading';
+import { READING_PROMPT } from '@/lib/pages/readingPrompt';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -58,16 +59,16 @@ const patchRow = (db: any, id: string, patch: any) => db.from('page_transcripts'
  * A transcrição que será lida. Texto colado ou corrigido à mão também vira uma
  * linha guardada: a leitura precisa de uma VSL para ficar ligada.
  */
-async function transcriptFor(db: any, uid: string, id: string, raw: string): Promise<{ id: string; name: string; text: string } | { error: string }> {
+async function transcriptFor(db: any, uid: string, id: string, raw: string): Promise<{ id: string; name: string; text: string; analysis?: Reading | null } | { error: string }> {
   const check = (text: string) => (text.length < MIN_TRANSCRIPT ? 'A transcrição é curta demais para ler a VSL. Cole o texto inteiro.' : text.length > MAX_READ ? 'O texto passa do tamanho de uma VSL. Confira se colou só a transcrição.' : '');
   if (UUID.test(id)) {
-    const { data, error } = await db.from('page_transcripts').select('id, name, text').eq('id', id).eq('user_id', uid).maybeSingle();
+    const { data, error } = await db.from('page_transcripts').select('id, name, text, analysis').eq('id', id).eq('user_id', uid).maybeSingle();
     if (error) throw new Error(error.message);
     if (data?.text) return check(data.text) ? { error: check(data.text) } : data;
   }
   const text = raw.trim();
   if (check(text)) return { error: check(text) };
-  const { data: rows, error } = await db.from('page_transcripts').select('id, name, text').eq('user_id', uid).eq('status', 'pronta').order('created_at', { ascending: false }).limit(30);
+  const { data: rows, error } = await db.from('page_transcripts').select('id, name, text, analysis').eq('user_id', uid).eq('status', 'pronta').order('created_at', { ascending: false }).limit(30);
   if (error) throw new Error(error.message);
   const same = (rows || []).find((r: any) => r.text?.trim() === text);
   if (same) return same;
@@ -235,7 +236,7 @@ export async function POST(request: Request) {
         });
         const parsed = parseReading(readJson(res.text));
         if (!parsed) return bad('A IA não conseguiu tirar os dados desta transcrição. Confira se o texto é mesmo da VSL e tente de novo.', 502);
-        const analysis: Reading = { ...parsed, keywords, model: res.model, cost: res.cost, at: new Date().toISOString() };
+        const analysis: Reading = { v: READING_VERSION, ...keepCorrections(parsed, row.analysis), keywords, model: res.model, cost: res.cost, at: new Date().toISOString() };
         const { data: saved, error } = await patchRow(db, row.id, { analysis }).eq('user_id', uid).select('id');
         if (error) return dbError(error);
         if (!saved?.length) return bad('Esta transcrição foi apagada durante a leitura.', 409);
@@ -247,8 +248,7 @@ export async function POST(request: Request) {
         const { data: row, error } = await db.from('page_transcripts').select('analysis').eq('id', id).eq('user_id', uid).maybeSingle();
         if (error) return dbError(error);
         if (!row?.analysis) return bad('Leia a VSL antes de guardar correções.', 404);
-        const fields = cleanValues(body.fields);
-        const analysis: Reading = { ...row.analysis, fields, guessed: (row.analysis.guessed || []).filter((k: keyof typeof fields) => fields[k] && fields[k] === row.analysis.fields?.[k]), edited: true };
+        const analysis = saveCorrections(row.analysis, body.fields);
         const { error: e } = await patchRow(db, id, { analysis }).eq('user_id', uid);
         return e ? dbError(e) : NextResponse.json({ analysis });
       }

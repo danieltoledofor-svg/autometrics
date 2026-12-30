@@ -9,7 +9,7 @@ import {
 } from '@/lib/pages/html';
 import { listSites, uploadFiles, safePath, type HostingerSite } from '@/lib/pages/hostinger';
 import { VSL_TOKEN, tokenizeVsl, needsVsl, resolveVsl, needsLogo, resolveLogo, LOGO_TOKEN, folderFromLink, folderPath, folderSlug, pageAddress } from '@/lib/pages/funnel';
-import { BUILT_IN, PAGE_MODELS, fallbackFor, systemPrompt, fixCopyright, AUDIT_FORMAT, REVISE_FORMAT, fixRequest, LANGS, headlinesPrompt, readJson, type Template } from '@/lib/pages/templates';
+import { BUILT_IN, pageSkills, PAGE_MODELS, fallbackFor, systemPrompt, fixCopyright, AUDIT_FORMAT, REVISE_FORMAT, fixRequest, LANGS, headlinesPrompt, readJson, type Template } from '@/lib/pages/templates';
 
 import { finishPage, hasPlace, imagePrompt, IMAGE_MODELS, IMAGES_PLAN, isBusy, numberBlocks, placeImages, RATIOS, removePlace, type PageImage, canMake, COMBINE, isCollage, MAX_REFS, MAX_REFS_PER_IMAGE, refsOf, type RefImage } from '@/lib/pages/images';
 import { avoidRule, bannedOf, DEFAULT_RULES, findAvoid, hasAvoid, maskAvoid, namesOf, withDecisions, type Decisions, type PageRule, type Rule } from '@/lib/pages/avoid';
@@ -266,7 +266,7 @@ export async function POST(request: Request) {
         const all = [...BUILT_IN, ...(await userTemplates(db, uid))];
         const t = all.find(x => x.key === body.template);
         if (!t || t.kind === 'skill') return bad('Escolha um modelo de página.');
-        const skills = all.filter(x => x.kind === 'skill' && x.key !== 'skill-auditoria-copy');
+        const skills = pageSkills(all);
         const lang = String(inputs.lang || 'en');
         inputs.decisions = cleanDecisions(inputs.decisions);
         const model = PAGE_MODELS.some(m => m.id === body.model) ? String(body.model) : PAGE_MODELS[0].id;
@@ -334,7 +334,7 @@ export async function POST(request: Request) {
           try {
             const { points: result, ...out }: any = action !== 'rewrite'
               ? await reviseHtml({ uid, model, html: page.html, request, rules, notes: page.inputs?.notes })
-              : await writePage({ db, uid, t: t!, skills: all.filter(x => x.kind === 'skill' && x.key !== 'skill-auditoria-copy'), lang: String(page.inputs?.lang || 'en'), model, inputs: { ...page.inputs, notes: [page.inputs?.notes, request && `PEDIDO MAIS RECENTE (vale acima dos outros campos, inclusive do título): ${request}`].filter(Boolean).join('\n') } });
+              : await writePage({ db, uid, t: t!, skills: pageSkills(all), lang: String(page.inputs?.lang || 'en'), model, inputs: { ...page.inputs, notes: [page.inputs?.notes, request && `PEDIDO MAIS RECENTE (vale acima dos outros campos, inclusive do título): ${request}`].filter(Boolean).join('\n') } });
             await patchPage(db, uid, page.id, cur => {
               const inputs = { ...cur.inputs, previous: page.html, ...(cur.inputs.flow ? { copyOk: false } : {}) };
               if (action === 'rewrite') { delete inputs.audit; if (inputs.flow) inputs.imagesOk = false; }   // texto novo: a auditoria e os lugares das imagens não valem mais
@@ -410,7 +410,7 @@ export async function POST(request: Request) {
         const line = (label: string, v: any) => (String(v || '').trim() ? `- ${label}: ${String(v).trim().slice(0, 1500)}` : '');
         const res = await askText({
           fn: 'paginas', userId: uid, models: [model, fallbackFor(model)], maxTokens: 12000, temperature: 0.4,
-          system: `${skill.instructions}\n\n---\n\n${copy.instructions}\n\n---\n\nA página já está pronta e vem a seguir; não faça perguntas. ${AUDIT_FORMAT}\n\n${avoidRule(rules, i.notes)}\n\nConfira a página contra essas proibições e observações, uma a uma. Cada nome proibido ou observação não cumprida é um ponto de gravidade alta. Nunca sugira incluir um nome proibido, nem nas correções nem nos ganchos.`,
+          system: `${skill.instructions}\n\n---\n\n${copy.instructions}\n\n---\n\n${BUILT_IN.find(t => t.key === 'guia-copy-auditoria')!.instructions}\n\n---\n\nA página já está pronta e vem a seguir; não faça perguntas. ${AUDIT_FORMAT}\n\n${avoidRule(rules, i.notes)}\n\nConfira a página contra essas proibições e observações, uma a uma. Cada nome proibido ou observação não cumprida é um ponto de gravidade alta. Nunca sugira incluir um nome proibido, nem nas correções nem nos ganchos.`,
           user: [
             line('Nicho', i.niche), line('Público', i.audience), line('Cluster: dor', i.pain), line('Cluster: linha de solução', i.solution), line('Palavras-chave', i.keywords),
             ...VSL_EXTRA.map(x => line(`${x.label} (lido da VSL)`, i[x.key])),

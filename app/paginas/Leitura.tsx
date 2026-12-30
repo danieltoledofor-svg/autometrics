@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Loader2, RefreshCw, ScanText } from 'lucide-react';
-import { labelOf, MIN_TRANSCRIPT, missingIn, VSL_FIELDS, VSL_KEYS, type Reading, type VslKey, type VslValues } from '@/lib/pages/reading';
+import { labelOf, MIN_TRANSCRIPT, missingIn, READING_VERSION, VSL_FIELDS, VSL_KEYS, type Reading, type VslKey, type VslValues } from '@/lib/pages/reading';
 import { api, Area, cls, ErrorBox, Field, Notice, Text, usd, when } from './shared';
 
 /**
@@ -35,7 +35,8 @@ export function Leitura({ transcript, keywords, values, reading, kept, model, ai
   };
 
   const changed = reading ? VSL_KEYS.filter(k => values[k].trim() !== reading.fields[k]) : [];
-  const missing = reading ? missingIn(values) : [];
+  const old = !!reading && (reading.v || 1) < READING_VERSION;
+  const missing = reading && !old ? missingIn(values) : [];
   const spin = <Loader2 size={16} className="animate-spin" aria-hidden="true" />;
 
   return (
@@ -55,7 +56,8 @@ export function Leitura({ transcript, keywords, values, reading, kept, model, ai
       {!reading && enough && !keywords.trim() && busy !== 'read' && <p className={cls.help}>Com as palavras-chave preenchidas, a IA escolhe a dor e a solução da VSL que mais combinam com elas.</p>}
       {reading && !!keywords.trim() && keywords.trim() !== reading.keywords && <Notice>As palavras-chave mudaram depois desta leitura. Para a dor e a solução acompanharem, use “Ler a VSL de novo”.</Notice>}
       {kept.length > 0 && <Notice>Mantive o que você já tinha escrito em: {names(kept)}. <button type="button" onClick={onReplace} className="text-brand-text underline font-medium">Trocar pelo que está na VSL</button></Notice>}
-      {reading && (missing.length
+      {old && <Notice>Esta leitura é de antes da parte “Estratégia da copy”. Use “Ler a VSL de novo” para preencher os dados novos.</Notice>}
+      {reading && !old && (missing.length
         ? <Notice tone="warn">A VSL não traz: <strong>{names(missing)}</strong>. Preencha à mão se souber, ou deixe em branco.</Notice>
         : <Notice tone="ok">Todos os dados estão preenchidos. Confira antes de seguir.</Notice>)}
       <ErrorBox text={error} />
@@ -66,7 +68,7 @@ export function Leitura({ transcript, keywords, values, reading, kept, model, ai
 /** Um dado da leitura, com o aviso de onde ele veio. */
 export function CampoVsl({ k, values, reading, onChange, placeholder }: { k: VslKey; values: VslValues; reading: SavedReading | null; onChange: (v: string) => void; placeholder?: string }) {
   const f = VSL_FIELDS.find(x => x.key === k)!;
-  const help = !reading ? '' : !values[k].trim() ? <span className="text-warn">A VSL não traz este dado.</span>
+  const help = !reading || (reading.v || 1) < READING_VERSION ? '' : !values[k].trim() ? <span className="text-warn">A VSL não traz este dado.</span>
     : reading.guessed.includes(k) && values[k] === reading.fields[k] ? <span className="text-warn">A IA deduziu: não está dito assim na VSL. Confira.</span> : '';
   return (
     <Field label={`${f.label}${k === 'niche' ? ' *' : ''}`} help={help}>

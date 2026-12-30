@@ -36,6 +36,11 @@ export const BUILT_IN: Template[] = [
   { key: 'skill-master-copywriter', kind: 'skill', name: 'Master Copywriter (cluster semântico + ganchos)', description: 'Entra em toda página criada: cluster dor + solução, ganchos, Hook → Story → Offer e compliance.', builtIn: true, instructions: seed('skill-master-copywriter') },
   { key: 'skill-auditoria-copy', kind: 'skill', name: 'Auditoria de copy (escorregador invisível)', description: 'Usada no botão "Auditar copy" de uma página pronta.', builtIn: true, instructions: seed('skill-auditoria-copy') },
 
+  { key: 'guia-copy-pagina', kind: 'skill', name: 'Guia de copy dos livros: escrita da página', description: 'Entra em toda página criada: crença única, ordem das perguntas do leitor, abertura, história, prova e passagem para o vídeo.', builtIn: true, instructions: seed('guia-copy-pagina') },
+  { key: 'guia-copy-headlines', kind: 'skill', name: 'Guia de copy dos livros: headlines', description: 'Usado ao criar as opções de headline e subheadline.', builtIn: true, instructions: seed('guia-copy-headlines') },
+  { key: 'guia-copy-leitura', kind: 'skill', name: 'Guia de copy dos livros: leitura da VSL', description: 'Usado quando a IA lê a transcrição e preenche o cluster.', builtIn: true, instructions: seed('guia-copy-leitura') },
+  { key: 'guia-copy-auditoria', kind: 'skill', name: 'Guia de copy dos livros: auditoria', description: 'Usado no botão "Auditar copy": congruência, força da copy e risco.', builtIn: true, instructions: seed('guia-copy-auditoria') },
+
   { key: 'bridge-noticia-lateral', kind: 'bridge', name: 'Notícia com coluna lateral', description: 'Matéria de portal: manchete, abertura curta, conversa com o especialista, capa do vídeo e grade "Veja também".', builtIn: true, instructions: bridgeRef('bridge-noticia-lateral') },
   { key: 'bridge-entrevista-fotos', kind: 'bridge', name: 'Entrevista foto a foto', description: 'Foto e fala se alternam do começo ao fim, com um botão só, no final.', builtIn: true, instructions: bridgeRef('bridge-entrevista-fotos') },
   { key: 'bridge-investigacao', kind: 'bridge', name: 'Reportagem investigativa', description: 'A mais longa: reportagem em capítulos, com números grandes, caixa de sinais e três botões.', builtIn: true, instructions: bridgeRef('bridge-investigacao').replace(/^- Logo abaixo do cabeçalho.*\n/m, '') },
@@ -57,6 +62,11 @@ export const BUILT_IN: Template[] = [
   { key: 'vsl-direta-potes', kind: 'vsl', name: 'Direta com potes', description: 'A mais enxuta: título, vídeo e, no pitch, os três pacotes.', builtIn: true, instructions: vslRef('vsl-direta-potes') },
   { key: 'advertorial-backredirect', kind: 'advertorial', name: 'Advertorial do back-redirect', description: 'Artigo jornalístico que reaquece quem saiu da VSL e leva para a OTO, com back-redirect próprio.', builtIn: true, instructions: seed('advertorial-backredirect') },
 ];
+
+/** Skills com lugar próprio: não entram na escrita da página. */
+const ELSEWHERE = ['skill-auditoria-copy', 'guia-copy-headlines', 'guia-copy-leitura', 'guia-copy-auditoria'];
+/** As que entram em toda página: Master Copywriter, guia dos livros e as enviadas pelo dono. */
+export const pageSkills = (all: Template[]) => all.filter(t => t.kind === 'skill' && !ELSEWHERE.includes(t.key));
 
 /** IAs para escrever páginas (todas conferidas no OpenRouter em 07/12/2026). */
 export const PAGE_MODELS = [
@@ -89,7 +99,7 @@ export function systemPrompt(t: Template, skills: Template[], lang: string, rule
     '1. Os dados já foram coletados no formulário e vêm na mensagem do usuário. NÃO faça perguntas, não peça confirmação e não ofereça opções para o usuário escolher: tome as decisões e entregue a página final.',
     '2. Onde um modelo pede "3 versões", "5 variações" ou "o usuário escolhe", escolha você a melhor e entregue UMA página completa. As variações de gancho vão só nas notas.',
     '3. Formato da resposta, exatamente nesta ordem:',
-    '   a) Notas em português, curtas, em texto simples: o cluster semântico (DOR + LINHA DE SOLUÇÃO), os 5 elementos de congruência quando houver transcrição (mecanismo, personagem, promessa, inimigo, origem), 3 ganchos (dor, curiosidade, quebra de padrão) no idioma da página com tradução, qual gancho foi usado e os avisos de compliance. Se faltar dor OU solução no cluster, dê o alerta da skill de copy.',
+    '   a) Notas em português, curtas, em texto simples: o cluster semântico (DOR + LINHA DE SOLUÇÃO), os 5 elementos de congruência quando houver transcrição (mecanismo, personagem, promessa, inimigo, origem), a crença única da página em uma frase, 3 ganchos (dor, curiosidade, quebra de padrão) no idioma da página com tradução, qual gancho foi usado e os avisos de compliance. Se faltar dor OU solução no cluster, dê o alerta da skill de copy.',
     '   b) Uma linha só com ===HTML===',
     '   c) O documento HTML completo, começando em <!DOCTYPE html> e terminando em </html>. Nada depois.',
     `4. Toda a copy da página em ${LANGS[lang] || lang}.`,
@@ -132,6 +142,8 @@ export function headlinesPrompt(kind: string, lang: string, copySkill: string) {
     '',
     '## Skill de copy do dono (use nos ganchos; ignore pedidos de formato, de perguntas ou de página inteira)',
     cap(copySkill, 12000),
+    '',
+    seed('guia-copy-headlines'),
   ].join('\n');
 }
 

@@ -11,7 +11,7 @@ import { Headlines, HEADLINE_EMPTY } from './Headlines';
 import { EscolhaModelo, JanelaExemplo } from './Exemplo';
 import { Etapas } from './Etapas';
 import { Transcricao } from './Transcricao';
-import { applyReading, VSL_BLANK, VSL_FIELDS, type VslKey, type VslValues } from '@/lib/pages/reading';
+import { applyReading, loadReading, VSL_BLANK, VSL_FIELDS, type VslKey, type VslValues } from '@/lib/pages/reading';
 import { call, CampoVsl, Leitura, type SavedReading } from './Leitura';
 
 type Kind = 'bridge' | 'vsl' | 'advertorial';
@@ -88,14 +88,14 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
     setF(c => ({ ...c, ...more, ...r.values, transcriptId: id }));
     setKept(r.kept); setReading(next);
   };
-  const fromVideo = (text: string, item: any) => fill(item.id, item.analysis ? { ...item.analysis, id: item.id, name: item.name } : null, { transcript: text });
+  const fromVideo = (text: string, item: any) => fill(item.id, item.analysis ? { ...loadReading(item.analysis), id: item.id, name: item.name } : null, { transcript: text });
   const read = async (): Promise<string> => {
     const asked = session.current, { transcript, transcriptId, keywords } = f;
     const { ok, body } = await call({ action: 'analyze', id: transcriptId, text: transcript, keywords });
     if (asked !== session.current) return '';
     if (!ok) return body.error || 'Não foi possível ler a VSL. Tente de novo.';
     if (now.current.f.transcript !== transcript) return 'A transcrição mudou durante a leitura, então os campos não foram preenchidos. Peça a leitura de novo.';
-    fill(body.id, { ...body.analysis, id: body.id, name: body.name });
+    fill(body.id, { ...loadReading(body.analysis), id: body.id, name: body.name });
     return '';
   };
   // Rascunho ou página ligada: traz a leitura guardada, sem mexer nos campos.
@@ -103,7 +103,7 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
     const id = f.transcriptId;
     if (!id || reading?.id === id) return;
     let live = true;
-    api(`/api/pages/transcribe?id=${id}`).then(({ ok, body }) => { if (live && ok && body.item?.analysis) setReading({ ...body.item.analysis, id, name: body.item.name }); }).catch(() => { /* a leitura pode ser pedida de novo */ });
+    api(`/api/pages/transcribe?id=${id}`).then(({ ok, body }) => { if (live && ok && body.item?.analysis) setReading({ ...loadReading(body.item.analysis), id, name: body.item.name }); }).catch(() => { /* a leitura pode ser pedida de novo */ });
     return () => { live = false; };
   }, [f.transcriptId, reading?.id]);
 
@@ -168,7 +168,7 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
   };
 
   const noCluster = !f.pain.trim() !== !f.solution.trim();
-  const story = VSL_FIELDS.filter(x => x.group === 'story');
+  const story = VSL_FIELDS.filter(x => x.group === 'story'), strategy = VSL_FIELDS.filter(x => x.group === 'strategy');
   const vsl = (k: VslKey, placeholder?: string) => <CampoVsl key={k} k={k} values={f as VslValues} reading={shown} onChange={set(k)} placeholder={placeholder} />;
   const n = (i: number) => (kind === 'bridge' ? `${i}. ` : '');
 
@@ -218,13 +218,17 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
         </div>
         <Field label="Palavras-chave da campanha (só você preenche)" wide><Area rows={2} value={f.keywords} onChange={set('keywords')} placeholder="Uma por linha ou separadas por vírgula" /></Field>
         <Leitura key={round} transcript={f.transcript} keywords={f.keywords} values={f as VslValues} reading={shown} kept={kept} ai={!!meta?.ai} model={meta?.models?.find((x: any) => x.id === 'google/gemini-3.8-flash')}
-          onRead={read} onReplace={() => shown && fill(shown.id, shown, {}, kept)} onSaved={r => { setKept([]); setReading(cur => (cur ? { ...cur, ...r } : cur)); }} />
+          onRead={read} onReplace={() => shown && fill(shown.id, shown, {}, kept)} onSaved={r => { setKept([]); setReading(cur => (cur ? { ...cur, ...loadReading(r) } : cur)); }} />
         {vsl('pain', 'Ex.: burning feet at night')}
         {vsl('solution', 'Ex.: home remedy for nerve pain')}
         {noCluster && <div className="sm:col-span-2"><Notice tone="warn">{f.pain.trim() ? 'Só dor: a IA do Google não sabe o destino do usuário. Preencha a linha de solução.' : 'Só solução: prende no leilão caro. Preencha a dor.'}</Notice></div>}
         {vsl('problemMechanism', 'O nome que a VSL dá à causa e o que ela faz')}
         {vsl('solutionMechanism', 'O nome que a VSL dá à solução e como ela age')}
         <div className="sm:col-span-2">{vsl('angle', 'Ex.: segredo / inimigo comum — o que a indústria não conta')}</div>
+        <details className="sm:col-span-2" open={!!shown || undefined}>
+          <summary className="text-[13px] font-medium text-ink cursor-pointer">Estratégia da copy ({strategy.filter(x => f[x.key].trim()).length} de {strategy.length} preenchidos)</summary>
+          <div className="grid sm:grid-cols-2 gap-4 mt-3">{strategy.map(x => vsl(x.key))}</div>
+        </details>
         <details className="sm:col-span-2" open={!!shown || undefined}>
           <summary className="text-[13px] font-medium text-ink cursor-pointer">Persona, promessa e história da VSL ({story.filter(x => f[x.key].trim()).length} de {story.length} preenchidos)</summary>
           <div className="grid sm:grid-cols-2 gap-4 mt-3">{story.map(x => vsl(x.key))}</div>
