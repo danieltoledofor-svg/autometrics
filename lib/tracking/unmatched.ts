@@ -30,7 +30,9 @@ export async function retryUnmatched(deadline: number) {
   const db = supabaseAdmin();
   const report = { pending: 0, resolved: 0, calls: 0, errors: [] as string[] };
   const { data: rows, error } = await db.from('postback_unmatched').select('*').is('resolved_at', null)
-    .gte('created_at', new Date(Date.now() - MAX_AGE_HOURS * 3600000).toISOString()).order('created_at', { ascending: true }).limit(40);
+    .gte('created_at', new Date(Date.now() - MAX_AGE_HOURS * 3600000).toISOString())
+    // Primeiro quem nunca foi tentado, depois quem espera há mais tempo: pela data da venda, as antigas gastavam a rodada e as novas ficavam sem vez.
+    .order('last_try_at', { ascending: true, nullsFirst: true }).order('created_at', { ascending: false }).limit(40);
   if (error || !rows?.length) return report;            // antes da migração, ou nada pendente
   report.pending = rows.length;
   // Com a cota do dia quase no fim, não pergunta ao Google: só procura no que já está guardado.

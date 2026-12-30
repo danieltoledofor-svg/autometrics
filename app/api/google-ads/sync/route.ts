@@ -12,6 +12,7 @@ import { runStepUploads } from '@/lib/googleAds/stepUpload';
 import { fillPendingGeo, relinkVisits } from '@/lib/tracking/lists';
 import { runLootrush } from '@/lib/lootrush/sync';
 import { retryUnmatched } from '@/lib/tracking/unmatched';
+import { linkEmptyVisits } from '@/lib/tracking/emptyVisits';
 import { runDueMarket } from '@/lib/terms/market';
 
 // A coleta demora mais que o padrão de uma rota comum.
@@ -89,6 +90,9 @@ async function runCron() {
 
   // Mercado fora do Google (Apify): confere as coletas abertas e começa a semanal. Até 8s, não usa a cota do Google.
   report.market = await runDueMarket(Date.now() + 8000).catch((e: any) => ({ error: e.message }));
+
+  // Visitas que o Safari entregou sem nada na URL: acha a campanha pelo clique do Google. Antes das vendas, que dependem delas.
+  report.empty_visits = await linkEmptyVisits(db, Date.now() + 6000).then(({ pending, linked }) => ({ pending, linked })).catch((e: any) => ({ error: e.message }));
 
   // Vendas que chegaram por postback e não acharam a campanha: procura pelo gclid e repete. Até 10s e 40 consultas.
   report.unmatched = await retryUnmatched(Date.now() + 10000).catch((e: any) => ({ error: e.message }));
