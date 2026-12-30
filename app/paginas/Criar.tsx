@@ -12,6 +12,7 @@ import { EscolhaModelo, JanelaExemplo } from './Exemplo';
 import { Etapas } from './Etapas';
 import { Transcricao } from './Transcricao';
 import { Nicho } from './Nicho';
+import { Tendencias } from './Tendencias';
 import { applyReading, loadReading, VSL_BLANK, VSL_FIELDS, type VslKey, type VslValues } from '@/lib/pages/reading';
 import { call, CampoVsl, Leitura, type SavedReading } from './Leitura';
 
@@ -21,7 +22,7 @@ const HEADLINES = 'autometrics_headlines_';
 
 const EMPTY = {
   name: '', lang: 'en', domain: '', portal: '', audience: 'Estados Unidos, 45+',
-  ...VSL_BLANK, keywords: '', transcript: '', transcriptId: '', researchId: '', comments: '', notes: '',
+  ...VSL_BLANK, keywords: '', transcript: '', transcriptId: '', researchId: '', trendId: '', comments: '', notes: '',
   ctaUrl: '', bridgePageId: '', vslPageId: '', otoUrl: '', expert: '', flowScript: '', ...VSL_EMPTY, ...HEADLINE_EMPTY,
 };
 
@@ -254,6 +255,8 @@ export function Criar({ meta, start, onCreated, onSettings, onRules }: { meta: a
       </div>
 
       <Nicho key={`nicho-${round}`} value={f.researchId} onChange={set('researchId')} form={{ niche: f.niche, lang: f.lang, audience: f.audience, pain: f.pain, keywords: f.keywords }} />
+
+      <Tendencias key={`tendencias-${round}`} value={f.trendId} onChange={set('trendId')} angle={f.angle} onAngle={set('angle')} />
 
       <Restricoes rules={meta?.rules || []} decisions={decisions} onDecide={d => setDecisions(cur => ({ ...cur, ...d }))} onRules={onRules}
         places={[{ label: 'na transcrição', text: f.transcript }, { label: 'na headline', text: `${f.headline} ${f.subheadline}` }]}

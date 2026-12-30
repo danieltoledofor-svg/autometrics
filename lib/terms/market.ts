@@ -25,20 +25,21 @@ import { isStop, words } from './text';
  * O custo real (usageTotalUsd) fica gravado na coleta e aparece na tela.
  */
 
-export type Source = 'trends' | 'tiktok_tags' | 'reddit' | 'x' | 'tiktok' | 'amazon' | 'anuncios' | 'transparencia';
+export type Source = 'trends' | 'tiktok_tags' | 'reddit' | 'x' | 'tiktok' | 'amazon' | 'youtube' | 'anuncios' | 'transparencia';
 /** Fontes de assunto (as que o nicho escolhe e a coleta semanal roda). */
 export const SOURCES: Source[] = ['trends', 'tiktok_tags', 'tiktok', 'reddit', 'x', 'amazon'];
 /** Fontes que não dependem do nicho (servem a todos): a coleta mais nova do usuário vale para qualquer nicho. */
 export const SHARED: Source[] = ['tiktok_tags'];
-export const ALL_SOURCES: Source[] = [...SOURCES, 'anuncios', 'transparencia'];
-export const SOURCE_PT: Record<Source, string> = { trends: 'Google Trends', tiktok_tags: 'TikTok em alta (Saúde)', reddit: 'Reddit', x: 'X (Twitter)', tiktok: 'TikTok', amazon: 'Amazon', anuncios: 'Quem anuncia no Google', transparencia: 'Ads Transparency' };
+/** YouTube só é coletado pelas tendências da aba Páginas; não entra na coleta semanal nem na lista de fontes da aba Termos. */
+export const ALL_SOURCES: Source[] = [...SOURCES, 'youtube', 'anuncios', 'transparencia'];
+export const SOURCE_PT: Record<Source, string> = { trends: 'Google Trends', tiktok_tags: 'TikTok em alta (Saúde)', reddit: 'Reddit', x: 'X (Twitter)', tiktok: 'TikTok', amazon: 'Amazon', youtube: 'YouTube', anuncios: 'Quem anuncia no Google', transparencia: 'Ads Transparency' };
 
 const API = 'https://api.apify.com/v2';
 /** Teto de gasto de cada coleta, em dólar. */
-const MAX_USD: Record<Source, number> = { trends: 0.3, tiktok_tags: 0.3, reddit: 0.3, x: 0.15, tiktok: 0.4, amazon: 0.4, anuncios: 0.15, transparencia: 0.1 };
+const MAX_USD: Record<Source, number> = { trends: 0.3, tiktok_tags: 0.3, reddit: 0.3, x: 0.15, tiktok: 0.4, amazon: 0.4, youtube: 0.25, anuncios: 0.15, transparencia: 0.1 };
 // (O coletor do Google não aceita teto abaixo de US$ 0,50; o gasto real fica em ~US$ 0,011 por palavra.)
 /** Quantas buscas cada fonte aceita numa coleta. */
-export const MAX_QUERIES: Record<Source, number> = { trends: 5, tiktok_tags: 1, reddit: 3, x: 3, tiktok: 3, amazon: 3, anuncios: 3, transparencia: 1 }
+export const MAX_QUERIES: Record<Source, number> = { trends: 5, tiktok_tags: 1, reddit: 3, x: 3, tiktok: 3, amazon: 3, youtube: 3, anuncios: 3, transparencia: 1 }
 /** Palavras por pedido de "quem anuncia": o plano grátis da Apify lê 3 por coleta, então viram até 3 coletas por país. */
 export const ANUNCIOS_WORDS = 9;;
 
@@ -113,6 +114,11 @@ const SPECS: Record<Source, Spec> = {
   tiktok: {
     actor: 'clockworks~tiktok-scraper', maxItems: 45,
     input: (q, c) => ({ searchQueries: q.slice(0, 3), resultsPerPage: 15, searchSection: '/video', videoSearchDateFilter: 'PAST_MONTH', proxyCountryCode: c.country || 'None' }),
+  },
+  // Vídeos e Shorts do último mês, dos mais vistos para os menos: ~US$ 0,004 por vídeo.
+  youtube: {
+    actor: 'streamers~youtube-scraper', maxItems: 45,
+    input: q => ({ searchQueries: q.slice(0, 3), maxResults: 10, maxResultsShorts: 5, maxResultStreams: 0, dateFilter: 'month', sortingOrder: 'views' }),
   },
   // Tweet Scraper V2: cada busca precisa de pelo menos 50 tweets; US$ 0,40 por mil.
   x: {
@@ -318,6 +324,14 @@ export const domainOf = (v: any) => {
 };
 const iso = (v: any) => { if (!v) return null; const d = typeof v === 'number' ? new Date(v * (v < 1e12 ? 1000 : 1)) : new Date(v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
 
+/** Data do YouTube: vem como data ou como "3 weeks ago". */
+export function agoIso(v: any, now = Date.now()): string | null {
+  const m = /^(?:streamed |premiered )?(\d+)\s+(minute|hour|day|week|month|year)s?\s+ago$/i.exec(String(v || '').trim());
+  if (!m) return iso(v);
+  const h: Record<string, number> = { minute: 1 / 60, hour: 1, day: 24, week: 168, month: 730, year: 8760 };
+  return new Date(now - Number(m[1]) * h[m[2].toLowerCase()] * 3600_000).toISOString();
+}
+
 /** Anúncios achados → uma linha por palavra (também as que ficaram sem anúncio: zero anunciantes é informação). */
 export function adsByKeyword(rows: any[], queries: string[]) {
   const by = new Map<string, any[]>(queries.map(q => [q.toLowerCase(), []]));
@@ -417,6 +431,14 @@ export function normalize(source: Source, it: any, queries: string[]): any | nul
       metrics: { community: it.subreddit || null, upvotes: num(it.score), comments: num(it.numComments), body: cut(it.selfText, 400) },
     };
   }
+  if (source === 'youtube') {
+    // Ordenada por views, a busca traz vídeo de outro assunto: fica só o que fala do que foi buscado.
+    if (!it.title || !it.url || !about(`${it.title} ${it.text || ''} ${(it.hashtags || []).join(' ')}`, queries)) return null;
+    return {
+      query: it.input || null, title: cut(it.title, 300), url: it.url, posted_at: agoIso(it.date),
+      metrics: { plays: num(it.viewCount), likes: num(it.likes), comments: num(it.commentsCount), channel: cut(it.channelName, 80) || null, short: /\/shorts\//.test(it.url) || it.type === 'shorts', duration: it.duration || null },
+    };
+  }
   if (source === 'tiktok') {
     return {
       query: it.searchQuery || null, title: cut(it.text, 300), url: it.webVideoUrl || null, posted_at: iso(it.createTimeISO || it.createTime),
@@ -444,12 +466,12 @@ export async function selectRuns(build: (cols: string) => any): Promise<any[]> {
 }
 
 /** Última coleta de cada fonte e país do nicho, no alcance escolhido (países e língua). */
-export async function latestRuns(nicheId: string, userId: string, sc: Scope) {
+export async function latestRuns(nicheId: string, userId: string, sc: Scope, sources: Source[] = SOURCES) {
   const db = supabaseAdmin();
   const runs = await selectRuns(cols => db.from('term_market_runs').select(cols).eq('niche_id', nicheId).order('started_at', { ascending: false }).limit(200));
   const latest = new Map<string, any>();
   const key = (r: any) => `${r.source}|${runCountry(r) || ''}`;
-  for (const r of runs) if (r.status === 'pronta' && SOURCES.includes(r.source as Source) && inScope(r, sc) && !latest.has(key(r))) latest.set(key(r), r);
+  for (const r of runs) if (r.status === 'pronta' && sources.includes(r.source as Source) && inScope(r, sc) && !latest.has(key(r))) latest.set(key(r), r);
   // Fontes que servem a todos os nichos: vale a coleta mais nova do usuário, de qualquer nicho, no mesmo país e categoria.
   const shared = await selectRuns(cols => db.from('term_market_runs').select(cols).eq('user_id', userId).in('source', SHARED).eq('status', 'pronta').order('started_at', { ascending: false }).limit(40));
   for (const r of shared) if (inScope(r, sc) && !latest.has(key(r))) latest.set(key(r), r);

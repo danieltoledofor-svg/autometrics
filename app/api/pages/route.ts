@@ -15,6 +15,7 @@ import { finishPage, hasPlace, imagePrompt, IMAGE_MODELS, IMAGES_PLAN, isBusy, n
 import { avoidRule, bannedOf, DEFAULT_RULES, findAvoid, hasAvoid, maskAvoid, namesOf, withDecisions, type Decisions, type PageRule, type Rule } from '@/lib/pages/avoid';
 import { VSL_EXTRA } from '@/lib/pages/reading';
 import { researchForCopy } from '@/lib/pages/niche';
+import { trendsForCopy } from '@/lib/pages/trends';
 import { collage, downloadImage, refForAi, storeImage } from '@/lib/pages/imageStore';
 
 export const dynamic = 'force-dynamic';
@@ -62,6 +63,13 @@ async function researchOf(db: any, userId: string, id: any): Promise<string> {
   if (!id) return '';
   const { data } = await db.from('niche_research').select('report, evidence').eq('id', String(id)).eq('user_id', userId).maybeSingle();
   return data?.report ? `\n${researchForCopy(data.report, data.evidence || [])}` : '';
+}
+
+/** Tendências do nicho ligadas à página (term_readings, period 'paginas'). */
+async function trendsOf(db: any, userId: string, id: any): Promise<string> {
+  if (!id) return '';
+  const { data } = await db.from('term_readings').select('content').eq('id', String(id)).eq('user_id', userId).eq('period', 'paginas').maybeSingle();
+  return data?.content?.report ? `\n${trendsForCopy(data.content.report, data.content.items || [])}` : '';
 }
 
 async function userTemplates(db: any, userId: string): Promise<Template[]> {
@@ -244,7 +252,7 @@ export async function POST(request: Request) {
             line('Pedido do usuário para estas headlines (tem prioridade)', body.request),
             avoid.length ? `\nJá foram criadas e não agradaram. Traga ideias novas:\n${avoid.join('\n')}` : '',
             bridge?.html ? `\nTexto da bridge que leva a esta página:\n${plainText(bridge.html).slice(0, 8000)}` : '',
-            await researchOf(db, uid, inputs.researchId),
+            await researchOf(db, uid, inputs.researchId), await trendsOf(db, uid, inputs.trendId),
             inputs.transcript ? `\nTranscrição da VSL:\n${String(inputs.transcript).slice(0, 100000)}` : '',
           ].filter(Boolean).join('\n'), banned),
         });
@@ -947,6 +955,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       field('Player da VTurb', inputs.vturb ? 'o usuário enviou o código — use {{VTURB_EMBED}}' : ''),
       inputs.transcript ? `\n### Transcrição da VSL\n${String(inputs.transcript).slice(0, 100000)}` : '\n(Sem transcrição da VSL: use o nicho, o cluster e o ângulo.)',
       await researchOf(db, uid, inputs.researchId),
+      await trendsOf(db, uid, inputs.trendId),
       inputs.comments ? `\n### Comentários reais do público\n${String(inputs.comments).slice(0, 15000)}` : '',
       producer,
       bridge,

@@ -83,7 +83,8 @@ Responda só JSON: {"pontos":[{"titulo":"...","texto":"..."}]}`,
 
 export async function lastReading(userId: string, nicheId: string, kind: 'nicho' | 'mercado', areaId?: string | null) {
   let q = supabaseAdmin().from('term_readings').select('id, content, model, cost_usd, created_at, period, area_id').eq('user_id', userId).eq('niche_id', nicheId);
-  q = kind === 'mercado' ? q.eq('period', 'mercado') : q.neq('period', 'mercado');
+  // 'paginas': tendências pedidas na aba Páginas (app/api/pages/trends), com outro formato.
+  q = kind === 'mercado' ? q.eq('period', 'mercado') : q.neq('period', 'mercado').neq('period', 'paginas');
   q = areaId ? q.eq('area_id', areaId) : q.is('area_id', null);
   const { data } = await q.order('created_at', { ascending: false }).limit(1);
   return data?.[0] || null;

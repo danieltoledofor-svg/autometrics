@@ -12,7 +12,7 @@ import { Competition } from './Competition';
  */
 
 export const SOURCE_PT: Record<string, string> = {
-  trends: 'Google Trends', tiktok_tags: 'TikTok em alta', tiktok: 'Vídeos TikTok', reddit: 'Reddit', x: 'X (Twitter)', amazon: 'Amazon',
+  trends: 'Google Trends', tiktok_tags: 'TikTok em alta', tiktok: 'Vídeos TikTok', reddit: 'Reddit', x: 'X (Twitter)', amazon: 'Amazon', youtube: 'YouTube',
   anuncios: 'Quem anuncia no Google', transparencia: 'Ads Transparency',
 };
 const SOURCE_HELP: Record<string, string> = {
