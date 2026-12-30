@@ -146,7 +146,7 @@ const SPECS: Record<Source, Spec> = {
   },
 };
 
-async function apify(path: string, init: RequestInit = {}) {
+export async function apify(path: string, init: RequestInit = {}) {
   const res = await fetch(`${API}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${process.env.APIFY_TOKEN}`, 'Content-Type': 'application/json', ...(init.headers || {}) },

@@ -14,6 +14,7 @@ import { BUILT_IN, pageSkills, PAGE_MODELS, fallbackFor, systemPrompt, fixCopyri
 import { finishPage, hasPlace, imagePrompt, IMAGE_MODELS, IMAGES_PLAN, isBusy, numberBlocks, placeImages, RATIOS, removePlace, type PageImage, canMake, COMBINE, isCollage, MAX_REFS, MAX_REFS_PER_IMAGE, refsOf, type RefImage } from '@/lib/pages/images';
 import { avoidRule, bannedOf, DEFAULT_RULES, findAvoid, hasAvoid, maskAvoid, namesOf, withDecisions, type Decisions, type PageRule, type Rule } from '@/lib/pages/avoid';
 import { VSL_EXTRA } from '@/lib/pages/reading';
+import { researchForCopy } from '@/lib/pages/niche';
 import { collage, downloadImage, refForAi, storeImage } from '@/lib/pages/imageStore';
 
 export const dynamic = 'force-dynamic';
@@ -55,6 +56,13 @@ async function loadRules(db: any, userId: string): Promise<Rule[]> {
 }
 const rulesFor = async (db: any, userId: string, inputs: any) => withDecisions(await loadRules(db, userId), inputs?.decisions);
 const cleanDecisions = (d: any): Decisions => Object.fromEntries(Object.entries(d && typeof d === 'object' ? d : {}).filter(([, v]) => v === 'fora' || v === 'pode').slice(0, 100)) as Decisions;
+
+/** Psicologia do público ligada à página. Apagada ou ainda em andamento: a página segue sem ela. */
+async function researchOf(db: any, userId: string, id: any): Promise<string> {
+  if (!id) return '';
+  const { data } = await db.from('niche_research').select('report, evidence').eq('id', String(id)).eq('user_id', userId).maybeSingle();
+  return data?.report ? `\n${researchForCopy(data.report, data.evidence || [])}` : '';
+}
 
 async function userTemplates(db: any, userId: string): Promise<Template[]> {
   const { data } = await db.from('page_templates').select('*').eq('user_id', userId).order('updated_at', { ascending: false });
@@ -236,6 +244,7 @@ export async function POST(request: Request) {
             line('Pedido do usuário para estas headlines (tem prioridade)', body.request),
             avoid.length ? `\nJá foram criadas e não agradaram. Traga ideias novas:\n${avoid.join('\n')}` : '',
             bridge?.html ? `\nTexto da bridge que leva a esta página:\n${plainText(bridge.html).slice(0, 8000)}` : '',
+            await researchOf(db, uid, inputs.researchId),
             inputs.transcript ? `\nTranscrição da VSL:\n${String(inputs.transcript).slice(0, 100000)}` : '',
           ].filter(Boolean).join('\n'), banned),
         });
@@ -415,6 +424,7 @@ export async function POST(request: Request) {
             line('Nicho', i.niche), line('Público', i.audience), line('Cluster: dor', i.pain), line('Cluster: linha de solução', i.solution), line('Palavras-chave', i.keywords),
             ...VSL_EXTRA.map(x => line(`${x.label} (lido da VSL)`, i[x.key])),
             i.transcript ? maskAvoid(`\nTranscrição da VSL (para conferir a congruência):\n${String(i.transcript).slice(0, 40000)}`, banned) : '',
+            maskAvoid(await researchOf(db, uid, i.researchId), banned),
             `\nTexto da página:\n\n${text}`,
           ].filter(Boolean).join('\n'),
         });
@@ -936,6 +946,7 @@ async function writePage({ db, uid, t, skills, lang, model, inputs }: { db: any;
       field('Especialista / autoridade', inputs.expert),
       field('Player da VTurb', inputs.vturb ? 'o usuário enviou o código — use {{VTURB_EMBED}}' : ''),
       inputs.transcript ? `\n### Transcrição da VSL\n${String(inputs.transcript).slice(0, 100000)}` : '\n(Sem transcrição da VSL: use o nicho, o cluster e o ângulo.)',
+      await researchOf(db, uid, inputs.researchId),
       inputs.comments ? `\n### Comentários reais do público\n${String(inputs.comments).slice(0, 15000)}` : '',
       producer,
       bridge,
